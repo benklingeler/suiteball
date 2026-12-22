@@ -2,7 +2,6 @@ import {
   BackSide,
   BoxGeometry,
   CanvasTexture,
-  CircleGeometry,
   Color,
   Float32BufferAttribute,
   Group,
@@ -12,6 +11,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  PlaneGeometry,
   Quaternion,
   RepeatWrapping,
   SphereGeometry,
@@ -24,7 +24,11 @@ export const HAZE = '#d9eff5';
 
 const ZENITH = '#7cc4e8';
 const STREET_LEVEL = -30;
-const BUILDINGS = 170;
+/** Width of a city block with its road, and the number of blocks across. Odd, so one is central. */
+const BLOCK = 19;
+const BLOCKS = 27;
+const NEAREST_BUILDING = 52;
+const FARTHEST_BUILDING = 168;
 const CLOUDS = 16;
 const PUFFS = 5;
 const FACADES = ['#ffffff', '#f6dfc4', '#e8a792', '#b9d9cd', '#a9c8dc', '#f3cf86'];
@@ -70,18 +74,65 @@ function createFacade() {
   return texture;
 }
 
+/** One city block with half a road on every side. */
+function createStreets() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 256;
+  const c = canvas.getContext('2d') as CanvasRenderingContext2D;
+  c.fillStyle = '#7d94a0';
+  c.fillRect(0, 0, 256, 256);
+  c.fillStyle = '#d5dcd6';
+  c.fillRect(24, 24, 208, 208);
+  c.fillStyle = '#93c9a4';
+  c.fillRect(34, 34, 188, 188);
+  c.fillStyle = '#f2f5f3';
+  for (let dash = 0; dash < 4; dash++) {
+    for (const edge of [0, 253]) {
+      c.fillRect(dash * 64 + 18, edge, 28, 3);
+      c.fillRect(edge, dash * 64 + 18, 3, 28);
+    }
+  }
+  const texture = new CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = RepeatWrapping;
+  texture.repeat.set(BLOCKS, BLOCKS);
+  texture.colorSpace = SRGBColorSpace;
+  texture.anisotropy = 8;
+  const mesh = new Mesh(
+    new PlaneGeometry(BLOCK * BLOCKS, BLOCK * BLOCKS),
+    new MeshStandardMaterial({ map: texture, roughness: 1 }),
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = STREET_LEVEL;
+  return mesh;
+}
+
+/** The centres of all city blocks around the office. */
+function findBlocks() {
+  const blocks: { x: number; z: number; distance: number }[] = [];
+  const reach = Math.ceil(FARTHEST_BUILDING / BLOCK);
+  for (let column = -reach; column <= reach; column++) {
+    for (let row = -reach; row <= reach; row++) {
+      const x = column * BLOCK;
+      const z = row * BLOCK;
+      const distance = Math.hypot(x, z);
+      if (distance > NEAREST_BUILDING && distance < FARTHEST_BUILDING)
+        blocks.push({ x, z, distance });
+    }
+  }
+  return blocks;
+}
+
 function createBuildings() {
   const rng = createRng(7);
+  const blocks = findBlocks();
   const mesh = new InstancedMesh(
     new BoxGeometry(1, 1, 1).translate(0, 0.5, 0),
     new MeshStandardMaterial({ map: createFacade(), roughness: 0.8 }),
-    BUILDINGS,
+    blocks.length,
   );
-  for (let index = 0; index < BUILDINGS; index++) {
-    const angle = (index / BUILDINGS) * Math.PI * 2 * 5;
-    const distance = 58 + (index / BUILDINGS) * 110 + between(rng, -6, 6);
-    position.set(Math.cos(angle) * distance, STREET_LEVEL, Math.sin(angle) * distance);
-    scale.set(between(rng, 8, 15), between(rng, 20, 34 + distance * 0.14), between(rng, 8, 15));
+  for (const [index, { x, z, distance }] of blocks.entries()) {
+    position.set(x, STREET_LEVEL, z);
+    scale.set(between(rng, 9, 14), between(rng, 20, 34 + distance * 0.14), between(rng, 9, 14));
     mesh.setMatrixAt(index, matrix.compose(position, upright, scale));
     mesh.setColorAt(index, color.set(pick(rng, FACADES)));
   }
@@ -123,13 +174,7 @@ export class City {
   private readonly clouds = createClouds();
 
   constructor() {
-    const street = new Mesh(
-      new CircleGeometry(260, 48),
-      new MeshStandardMaterial({ color: '#9cc9b4', roughness: 1 }),
-    );
-    street.rotation.x = -Math.PI / 2;
-    street.position.y = STREET_LEVEL;
-    this.group.add(createSky(), street, createBuildings(), this.clouds);
+    this.group.add(createSky(), createStreets(), createBuildings(), this.clouds);
   }
 
   update(dt: number) {
