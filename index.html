@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Stack Overload</title>
+    <meta
+      name="description"
+      content="Roll up the whole marketing stack and swallow the CMO before the quarter ends."
+    />
+    <meta name="theme-color" content="#3d9875" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  </head>
+  <body data-screen="loading">
+    <canvas id="scene" aria-label="3D view of the office"></canvas>
+
+    <div id="hud" class="hud">
+      <div class="readout size">
+        <span id="size" class="figure">0.56 m</span>
+        <div class="goal">
+          <div class="track"><div id="progress" class="bar"></div></div>
+          <span id="goal"></span>
+        </div>
+      </div>
+      <div class="readout clock">
+        <span id="time" class="figure" role="timer">2:30</span>
+        <span>left in Q4</span>
+      </div>
+      <div class="readout money">
+        <span id="cost" class="figure">€0</span>
+        <span>a year</span>
+      </div>
+      <p id="message" class="message" role="status"></p>
+      <ul id="feed" class="feed" aria-hidden="true"></ul>
+    </div>
+
+    <div class="tools">
+      <button id="mute" class="icon-button" type="button" aria-label="Mute sound" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor" />
+          <path class="waves" d="M15 9a4.2 4.2 0 0 1 0 6M17.5 6.5a7.8 7.8 0 0 1 0 11" />
+          <path class="cross" d="m15.5 9.500 5 5m0-5-5 5" />
+        </svg>
+      </button>
+      <button id="pause" class="icon-button" type="button" aria-label="Pause">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M8 5.500v13M16 5.500v13" />
+        </svg>
+      </button>
+    </div>
+
+    <div id="stick" class="stick" hidden><div id="knob" class="knob"></div></div>
+    <button id="dash" class="dash" type="button">
+      <span>Dash</span>
+    </button>
+
+    <main>
+      <section id="title-screen" class="screen title-screen" aria-labelledby="title">
+        <h1 id="title">Stack<br />Overload</h1>
+        <p>
+          Roll over everything smaller than you. Swallow the CMO before the quarter ends.
+        </p>
+        <button id="play" class="primary" type="button">Start buying</button>
+        <p class="keys fine-only"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows to roll, <kbd>Space</kbd> to dash</p>
+        <p class="keys touch-only">Drag to roll, tap Dash to ram desks</p>
+        <p id="best" class="best"></p>
+      </section>
+
+      <section id="pause-screen" class="screen dialog-screen" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+        <div class="paper">
+          <h2 id="pause-title">Paused</h2>
+          <p>Swallow what is smaller than you. Dash into desks to shake things loose, and avoid procurement until you are big enough.</p>
+          <div class="actions">
+            <button id="resume" class="primary" type="button">Resume</button>
+            <button id="restart" class="secondary" type="button">Start over</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="end-screen" class="screen dialog-screen" role="dialog" aria-modal="true" aria-labelledby="verdict">
+        <div class="invoice">
+          <div class="paper">
+            <h2 id="verdict">Result</h2>
+            <p id="comment"></p>
+            <table>
+              <caption>Your invoice</caption>
+              <tbody id="lines"></tbody>
+              <tfoot>
+                <tr>
+                  <th scope="row">Due every year</th>
+                  <td id="total-quantity"></td>
+                  <td id="total-cost"></td>
+                </tr>
+              </tfoot>
+            </table>
+            <p id="record" class="record"></p>
+            <strong id="stamp" class="stamp"></strong>
+          </div>
+        </div>
+        <div class="actions">
+          <button id="again" class="primary" type="button">Play again</button>
+          <button id="share" class="secondary" type="button">Share result</button>
+        </div>
+      </section>
+
+      <section id="error-screen" class="screen dialog-screen" role="alert">
+        <div class="paper">
+          <h2>The office did not load</h2>
+          <p id="error-text"></p>
+          <div class="actions">
+            <button id="reload" class="primary" type="button">Reload</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
