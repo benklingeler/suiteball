@@ -34,11 +34,12 @@ function arrow(depth: number, grow: number) {
   }).rotateX(Math.PI / 2);
 }
 
-/** Floats above the ball and shows the way to the next goal. */
+/** A pink arrow. One floats above the ball and shows the way, one marks the goal itself. */
 export class Pointer {
   readonly group = new Group();
 
-  constructor() {
+  /** `rim` is how far the ink outline sits below the pink face. */
+  constructor(rim: number) {
     const face = new Mesh(
       arrow(0.1, 0),
       new MeshStandardMaterial({
@@ -49,7 +50,7 @@ export class Pointer {
       }),
     );
     const outline = new Mesh(arrow(0.02, 0.075), new MeshBasicMaterial({ color: COLORS.ink }));
-    outline.position.y = -0.08;
+    outline.position.y = -rim;
     this.group.add(face, outline);
     this.hide();
   }
@@ -58,10 +59,21 @@ export class Pointer {
     this.group.visible = false;
   }
 
+  /** Lies flat and points along `yaw`. */
   show(x: number, y: number, z: number, yaw: number, size: number) {
+    this.place(x, y, z, size);
+    this.group.rotation.set(0, yaw, 0, 'YXZ');
+  }
+
+  /** Stands upright and points down at something, with its tip at the given place. */
+  hover(x: number, y: number, z: number, yaw: number, size: number) {
+    this.place(x, y + size * 0.7, z, size);
+    this.group.rotation.set(Math.PI / 2, yaw, 0, 'YXZ');
+  }
+
+  private place(x: number, y: number, z: number, size: number) {
     this.group.visible = true;
     this.group.position.set(x, y, z);
     this.group.scale.setScalar(size);
-    this.group.rotation.set(0, yaw, 0);
   }
 }

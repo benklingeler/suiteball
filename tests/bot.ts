@@ -83,8 +83,10 @@ function steerTo(game: Game, target: Item, effort: number): Input {
     const awayZ = game.ball.z - item.z;
     const distance = Math.hypot(awayX, awayZ);
     if (distance > game.radius + 2.5) continue;
-    dx = awayX;
-    dz = awayZ;
+    // Dodges to the side that leads back into the room, not straight into a corner.
+    const side = Math.sign(game.ball.x * awayZ - game.ball.z * awayX) || 1;
+    dx = awayX - awayZ * side;
+    dz = awayZ + awayX * side;
   }
   const distance = Math.hypot(dx, dz) || 1;
   dx = (dx / distance) * game.maxSpeed - game.ball.vx * 0.7;

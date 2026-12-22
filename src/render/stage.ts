@@ -10,7 +10,7 @@ import {
   WebGLRenderer,
 } from 'three';
 import { type KindId, kindOf } from '../game/catalog';
-import type { Item } from '../game/layout';
+import { type Item, ROOM } from '../game/layout';
 import type { Game } from '../game/simulation';
 import { createAtlas } from './atlas';
 import { Ball } from './ball';
@@ -21,7 +21,7 @@ import { createPropMaterial, createSightline, createWalkingDepthMaterial } from 
 import { COLORS } from './palette';
 import { createConfetti, createDust } from './particles';
 import { Pointer } from './pointer';
-import { createRoom } from './room';
+import { createRoom, ROOM_HEIGHT } from './room';
 import { Shockwaves } from './shockwaves';
 
 /** A smaller value makes thin layers in the distance flicker. */
@@ -31,12 +31,20 @@ const DUST = ['#e9f3ee', '#d3e6dc'];
 const TITLE_RADIUS = 1.05;
 const TITLE_ITEMS = 130;
 const TITLE_CLEARING = 11;
-const SLOW_FRAME = 1 / 40;
-const LOWEST_PIXEL_RATIO = 1;
-const LARGE_SHADOW_MAP = 4096;
+/** Large high-density screens would otherwise cost more time per frame than there is. */
+const MOST_PIXELS = 4_000_000;
+/** Quality is lowered when this many frames in a row take longer than this on average. */
+const JUDGED_FRAMES = 90;
+const SLOW_FRAME = 1 / 50;
+const QUALITY_STEP = 0.85;
+const LOWEST_QUALITY = 0.5;
+const LARGE_SHADOW_MAP = 3072;
 const SMALL_SHADOW_MAP = 2048;
-/** Seconds of the camera flight from the title view into the game. */
+/** Seconds of the camera flight from one view to another. */
 const FLIGHT_SECONDS = 1.3;
+/** Free space above the camera and behind it. */
+const HEADROOM = 1;
+const BACKROOM = 1.6;
 const DUST_SECONDS = 0.07;
 const WARNING_SECONDS = 0.8;
 /** Items at least this high, compared to the ball, count as a big catch. */
@@ -56,7 +64,9 @@ export class Stage {
   private readonly sun = new DirectionalLight('#ffedc9', 2.9);
   private readonly sightline = createSightline();
   private readonly ball: Ball;
-  private readonly pointer = new Pointer();
+  private readonly pointer = new Pointer(0.08);
+  /** Upright, so its outline is in the middle and the pink face stands out on both sides. */
+  private readonly marker = new Pointer(0.04);
   private readonly city = new City();
   private readonly confetti = createConfetti();
   private readonly dust = createDust();
@@ -70,7 +80,10 @@ export class Stage {
   private readonly flightTarget = new Vector3();
   private readonly lookedAt = new Vector3();
   private flight = 1;
+  /** The item the camera shows instead of the ball. */
+  private shown: Item | null = null;
   private orbit = 0;
+  private sway = 0;
   private aside = 0;
   private rush = 0;
   private radius = 1;
@@ -78,9 +91,13 @@ export class Stage {
   private time = 0;
   private dustTimer = 0;
   private warningTimer = 0;
-  private slowFrames = 0;
+  private judgedFrames = 0;
+  private judgedSeconds = 0;
+  private quality = 1;
+  /** Seconds per frame before the resolution was lowered. */
+  private sharpAverage = 0;
+  private isQualitySettled = false;
   private baseFov = 50;
-  private pixelRatio = Math.min(window.devicePixelRatio, 2);
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -118,6 +135,7 @@ export class Stage {
       createRoom(this.sightline),
       this.ball.group,
       this.pointer.group,
+      this.marker.group,
       this.shockwaves.group,
       this.dust.mesh,
       this.confetti.mesh,
@@ -136,10 +154,37 @@ export class Stage {
     this.cameraBall.copy(this.lastBall);
     this.lookAhead.set(0, 0, 0);
     this.pointer.hide();
+    this.marker.hide();
+    this.shown = null;
+    this.takeOff();
+    this.camera.clearViewOffset();
+    this.orbit = this.sway = this.aside = this.rush = this.shake = 0;
+  }
+
+  /** Draws one frame with everything in it, because the first use of a shader stops the game. */
+  warmUp() {
+    const farBelow = target.set(0, -60, 0);
+    this.confetti.burst(farBelow, 1, 0.1, 0.1, PARTY);
+    this.dust.burst(farBelow, 1, 0.1, 0.1, DUST);
+    this.shockwaves.add(0, 0, 0.01, 0.01, COLORS.paper);
+    this.pointer.show(0, -60, 0, 0, 1);
+    this.marker.hover(0, -60, 0, 0, 1);
+    this.items?.warmUp();
+    this.renderer.render(this.scene, this.camera);
+    this.pointer.hide();
+    this.marker.hide();
+  }
+
+  /** Flies to an item, or back to the ball. */
+  show(item: Item | null) {
+    this.shown = item;
+    this.takeOff();
+  }
+
+  private takeOff() {
     this.flightStart.copy(this.camera.position);
     this.flightTarget.copy(this.lookedAt);
     this.flight = this.calm ? 1 : 0;
-    this.orbit = this.aside = this.rush = this.shake = 0;
   }
 
   /** Dresses the ball for the title screen with a random selection of tools. */
@@ -257,7 +302,9 @@ export class Stage {
 
   resize() {
     const { innerWidth: width, innerHeight: height } = window;
-    this.renderer.setPixelRatio(this.pixelRatio);
+    const affordable = Math.sqrt(MOST_PIXELS / (width * height));
+    const sharpest = Math.min(window.devicePixelRatio, 2, Math.max(affordable, 1));
+    this.renderer.setPixelRatio(sharpest * this.quality);
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.baseFov = this.camera.aspect < 1 ? 64 : 50;
@@ -332,10 +379,9 @@ export class Stage {
 
   private follow(game: Game, dt: number) {
     const portrait = this.camera.aspect < 1;
-    if (game.ended && !this.calm) this.orbit += dt * 0.22;
+    if (game.ended && !this.calm) this.circle(game, dt);
     const heading = game.heading + this.orbit;
     const distance = (1.9 + this.radius * 4.6) * (portrait ? 1.12 : 1);
-    const height = 1.25 + this.radius * 3.7;
     this.cameraBall.lerp(this.lastBall, 1 - Math.exp(-12 * dt));
     this.lookAhead.lerp(
       wanted.set(game.ball.vx, 0, game.ball.vz).multiplyScalar(game.ended ? 0 : 0.07),
@@ -346,18 +392,24 @@ export class Stage {
     const jolt = this.calm
       ? 0
       : Math.sin(this.shake * 60) * this.shake * 0.25 * (0.5 + this.radius);
-    this.camera.position.set(
-      x + Math.sin(heading) * distance,
-      height + jolt,
-      z + Math.cos(heading) * distance,
-    );
+    // Walls stop the camera. It rises instead of backing off, so the view stays inside the office.
+    const backroom = Math.min(BACKROOM, this.radius * 0.6);
+    const cameraX = clamp(x + Math.sin(heading) * distance, ROOM.halfX - backroom);
+    const cameraZ = clamp(z + Math.cos(heading) * distance, ROOM.halfZ - backroom);
+    const crowded = 1 - Math.hypot(cameraX - x, cameraZ - z) / distance;
+    const height = 1.25 + this.radius * 3.7 + crowded * (1.6 + this.radius * 0.4) + jolt;
+    this.camera.position.set(cameraX, Math.min(height, ROOM_HEIGHT - HEADROOM), cameraZ);
+    const ahead = this.radius * 0.8 + crowded * Math.max(1.1 - this.radius * 0.4, 0);
     target.set(
-      x - Math.sin(heading) * this.radius * 0.8,
+      x - Math.sin(heading) * ahead,
       this.radius * 1.1 + jolt * 0.5,
-      z - Math.cos(heading) * this.radius * 0.8,
+      z - Math.cos(heading) * ahead,
     );
     target.add(this.lookAhead);
-    this.makeRoomForInvoice(game, heading, dt);
+    if (this.shown) {
+      this.camera.position.set(this.shown.x + 2.4, 2.8, this.shown.z + (portrait ? 6.6 : 6));
+      target.set(this.shown.x, portrait ? 1.1 : 1.35, this.shown.z);
+    }
     if (this.flight < 1) {
       this.flight = Math.min(this.flight + dt / FLIGHT_SECONDS, 1);
       const eased = 1 - (1 - this.flight) ** 3;
@@ -366,18 +418,29 @@ export class Stage {
     }
     this.look(target);
     this.widen(game, dt);
+    this.makeRoomForInvoice(game, dt);
   }
 
-  /** Moves the finished ball to the left of wide screens, where the invoice does not cover it. */
-  private makeRoomForInvoice(game: Game, heading: number, dt: number) {
-    if (!game.ended || !wideScreen.matches) return;
+  /** Swings slowly around the finished ball, from the side with the most space. */
+  private circle({ ball, heading }: Game, dt: number) {
+    this.sway += dt;
+    const isCentral = Math.hypot(ball.x, ball.z) < 3;
+    const turn = isCentral ? 0 : Math.atan2(-ball.x, -ball.z) - heading;
+    const shortest = Math.atan2(Math.sin(turn), Math.cos(turn));
+    const wantedOrbit = shortest + Math.sin(this.sway * 0.35) * 0.45;
+    this.orbit += (wantedOrbit - this.orbit) * (1 - Math.exp(-1.4 * dt));
+  }
+
+  /** Moves the picture to the left on wide screens, so the invoice does not cover the ball. */
+  private makeRoomForInvoice(game: Game, dt: number) {
+    if (!game.ended) return;
+    if (!wideScreen.matches) {
+      this.camera.clearViewOffset();
+      return;
+    }
     this.aside = this.calm ? 1 : this.aside + (1 - this.aside) * (1 - Math.exp(-2.5 * dt));
-    const depth = this.camera.position.distanceTo(target);
-    const halfWidth = depth * Math.tan((this.baseFov * Math.PI) / 360) * this.camera.aspect;
-    const shift = halfWidth * 0.42 * this.aside;
-    direction.set(Math.cos(heading) * shift, 0, -Math.sin(heading) * shift);
-    this.camera.position.add(direction);
-    target.add(direction);
+    const { innerWidth: width, innerHeight: height } = window;
+    this.camera.setViewOffset(width, height, width * 0.2 * this.aside, 0, width, height);
   }
 
   /** A dash opens up the view for a moment. */
@@ -390,13 +453,27 @@ export class Stage {
     this.camera.updateProjectionMatrix();
   }
 
-  /** Shows the way to the CMO, and then to the ERP, once the ball is big enough. */
+  /**
+   * An arrow always hovers above the CMO, and then above the ERP. A second one above the ball
+   * shows the way as soon as the ball is big enough.
+   */
   private pointAtGoal(game: Game) {
-    const goal = game.items.find(
-      (item) =>
-        (item.kind === 'cmo' || (item.kind === 'erp' && game.has('cmo'))) && item.state !== 'stuck',
-    );
-    if (!goal || game.ended || !game.canSwallow(goal)) {
+    const { goal } = game;
+    if (!goal || game.ended) {
+      this.pointer.hide();
+      this.marker.hide();
+      return;
+    }
+    const bob = this.calm ? 0 : Math.sin(this.time * 4) * 0.12;
+    const toCameraX = this.camera.position.x - goal.x;
+    const toCameraZ = this.camera.position.z - goal.z;
+    const sway = this.calm ? 0 : Math.sin(this.time * 1.8) * 0.6;
+    const facing = Math.atan2(toCameraX, toCameraZ) + sway;
+    const away = Math.hypot(toCameraX, toCameraZ);
+    const size = Math.min(Math.max(away * 0.045, 0.6), 1.9);
+    const top = kindOf(goal.kind).height + 0.25 + bob;
+    this.marker.hover(goal.x, top, goal.z, facing, size);
+    if (!game.canSwallow(goal)) {
       this.pointer.hide();
       return;
     }
@@ -419,24 +496,30 @@ export class Stage {
       .copy(this.ball.group.position)
       .applyMatrix4(this.camera.matrixWorldInverse);
     this.sightline.radius.value = this.radius;
-    this.renderer.render(this.scene, this.camera);
+    // Before drawing, because a new resolution clears the picture.
     this.adaptQuality(dt);
+    this.renderer.render(this.scene, this.camera);
   }
 
-  /** Lowers the shadow detail and then the resolution when a device cannot keep up. */
+  /** Lowers the resolution when a device cannot keep up. */
   private adaptQuality(dt: number) {
-    if (dt > 0.2 || document.hidden) return;
-    this.slowFrames = Math.max(this.slowFrames + (dt > SLOW_FRAME ? 1 : -0.5), 0);
-    if (this.slowFrames < 45) return;
-    this.slowFrames = 0;
-    const { shadow } = this.sun;
-    if (shadow.mapSize.x > SMALL_SHADOW_MAP) {
-      shadow.mapSize.set(SMALL_SHADOW_MAP, SMALL_SHADOW_MAP);
-      shadow.map?.dispose();
-      shadow.map = null;
-    } else if (this.pixelRatio > LOWEST_PIXEL_RATIO) {
-      this.pixelRatio = Math.max(this.pixelRatio - 0.35, LOWEST_PIXEL_RATIO);
-      this.resize();
+    if (dt === 0 || document.hidden || this.isQualitySettled) return;
+    this.judgedFrames++;
+    this.judgedSeconds += dt;
+    if (this.judgedFrames < JUDGED_FRAMES) return;
+    const average = this.judgedSeconds / this.judgedFrames;
+    this.judgedFrames = this.judgedSeconds = 0;
+    if (average <= SLOW_FRAME) return;
+    if (this.quality === 1) this.sharpAverage = average;
+    if (this.quality > LOWEST_QUALITY) {
+      this.quality = Math.max(this.quality * QUALITY_STEP, LOWEST_QUALITY);
+    } else {
+      // A phone that saves power draws 30 frames at any resolution, so it gets the sharp picture.
+      if (average > this.sharpAverage * 0.9) this.quality = 1;
+      this.isQualitySettled = true;
     }
+    this.resize();
   }
 }
+
+const clamp = (value: number, limit: number) => Math.min(Math.max(value, -limit), limit);

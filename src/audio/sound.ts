@@ -57,11 +57,13 @@ export class Sound {
 
   /** Browsers allow sound only after a click, tap or key press. */
   unlock() {
-    if (this.context) {
-      if (this.context.state === 'suspended') void this.context.resume();
-      return;
-    }
-    if (!('AudioContext' in window)) return;
+    this.prepare();
+    if (this.context?.state === 'suspended') void this.context.resume();
+  }
+
+  /** Opening the audio device takes up to a second, so this happens before the game starts. */
+  prepare() {
+    if (this.context || !('AudioContext' in window)) return;
     const context = new AudioContext();
     const master = context.createGain();
     const limiter = context.createDynamicsCompressor();

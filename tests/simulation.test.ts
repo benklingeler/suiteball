@@ -150,6 +150,40 @@ describe('procurement', () => {
   });
 });
 
+describe('the CMO', () => {
+  function meetCmo(radius: number, distance: number) {
+    const { game, items } = sandbox(['cmo', 0, -distance]);
+    game.radius = radius;
+    const [cmo] = items;
+    if (!cmo) throw new Error('No CMO');
+    return { game, cmo };
+  }
+
+  it('is the goal until swallowed', () => {
+    const { game, cmo } = meetCmo(START_RADIUS, 5);
+    expect(game.goal).toBe(cmo);
+    expect(game.canSwallow(cmo)).toBe(false);
+  });
+
+  it('runs away from a ball that is big enough', () => {
+    const { game, cmo } = meetCmo(kindOf('cmo').need, 6);
+    run(game, 1.5);
+    expect(Math.hypot(cmo.x - game.ball.x, cmo.z - game.ball.z)).toBeGreaterThan(8);
+    expect(Math.abs(cmo.x)).toBeLessThan(ROOM.halfX);
+    expect(Math.abs(cmo.z)).toBeLessThan(ROOM.halfZ);
+  });
+
+  it('is followed by auditors from different sides', () => {
+    const { game, cmo } = meetCmo(kindOf('cmo').need, 1);
+    const arrivals = ofType(run(game, 5), 'procurement');
+    expect(cmo.state).toBe('stuck');
+    expect(arrivals).toHaveLength(2);
+    const [first, second] = game.items.filter(({ kind }) => kind === 'procurement');
+    if (!first || !second) throw new Error('Auditors are missing');
+    expect(Math.hypot(first.x - second.x, first.z - second.z)).toBeGreaterThan(2);
+  });
+});
+
 describe('a round', () => {
   it('ends once when the quarter is over', () => {
     const { game } = sandbox();

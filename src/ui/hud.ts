@@ -1,4 +1,4 @@
-import { KINDS } from '../game/catalog';
+import { type KindId, kindOf } from '../game/catalog';
 import { metres } from '../game/copy';
 import type { Item } from '../game/layout';
 import { shortEuros } from '../game/report';
@@ -55,11 +55,11 @@ export class Hud {
     if (game.radius > this.lastRadius * NOTABLE_GROWTH) pulse(this.size);
     if (game.radius > this.lastRadius * NOTABLE_GROWTH || game.radius < this.lastRadius)
       this.lastRadius = game.radius;
-    const { need, name } = nextGoal(game);
-    const share = Math.min((game.radius - START_RADIUS) / (need - START_RADIUS), 1);
+    const { goal } = game;
+    const need = goal ? kindOf(goal.kind).need : START_RADIUS;
+    const share = goal ? Math.min((game.radius - START_RADIUS) / (need - START_RADIUS), 1) : 1;
     this.progress.style.transform = `scaleX(${share.toFixed(3)})`;
-    if (game.has('erp')) setText(this.goal, 'Nothing left to buy');
-    else setText(this.goal, share < 1 ? `${name} at ${metres(need)}` : `Get the ${name}!`);
+    setText(this.goal, goalText(goal?.kind, need, share === 1));
     setText(this.time, clockText(game.timeLeft));
     this.clock.classList.toggle('urgent', game.timeLeft <= URGENT_SECONDS);
     const missing = game.cost - this.shownCost;
@@ -99,10 +99,10 @@ export class Hud {
   }
 }
 
-function nextGoal(game: Game) {
-  return game.has('cmo')
-    ? { need: KINDS.erp.need, name: 'ERP' }
-    : { need: KINDS.cmo.need, name: 'CMO' };
+function goalText(kind: KindId | undefined, need: number, isInReach: boolean) {
+  if (!kind) return 'Nothing left to buy';
+  const name = kind.toUpperCase();
+  return isInReach ? `Swallow the ${name} now!` : `Grow to ${metres(need)} to swallow the ${name}`;
 }
 
 function setText(element: HTMLElement, text: string) {

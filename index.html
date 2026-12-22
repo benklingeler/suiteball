@@ -51,6 +51,12 @@
       <ul id="feed" class="feed" aria-hidden="true"></ul>
     </div>
 
+    <div id="briefing" class="briefing" role="status">
+      <p class="goal-line">Your goal: swallow the CMO</p>
+      <p id="briefing-size"></p>
+      <p class="skip"><span class="fine-only">Press any key to start</span><span class="touch-only">Tap to start</span></p>
+    </div>
+
     <div class="tools">
       <button id="mute" class="icon-button" type="button" aria-label="Mute sound" aria-pressed="false">
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -75,7 +81,8 @@
       <section id="title-screen" class="screen title-screen" aria-labelledby="title">
         <h1 id="title"><img src="./logo.svg" width="2700" height="2400" alt="Suiteball" /></h1>
         <p>
-          Roll over everything smaller than you. Swallow the CMO before the quarter ends.
+          Swallow the CMO before the quarter ends. You are far too small for that, so roll over
+          smaller things first and grow.
         </p>
         <button id="play" class="primary" type="button">Start buying</button>
         <p class="keys fine-only"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows to roll, <kbd>Space</kbd> to dash</p>
@@ -86,7 +93,7 @@
       <section id="pause-screen" class="screen dialog-screen" role="dialog" aria-modal="true" aria-labelledby="pause-title">
         <div class="paper">
           <h2 id="pause-title">Paused</h2>
-          <p>Swallow what is smaller than you. Dash into desks to shake things loose, and avoid procurement until you are big enough.</p>
+          <p>Grow until you can swallow the CMO, who waits below the pink arrow. Dash into desks to shake things loose, and stay away from procurement in the red suits.</p>
           <div class="actions">
             <button id="resume" class="primary" type="button">Resume</button>
             <button id="restart" class="secondary" type="button">Start over</button>

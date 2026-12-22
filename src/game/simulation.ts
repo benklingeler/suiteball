@@ -16,15 +16,30 @@ const FULL_ROOM: Area = {
   minZ: -ROOM.halfZ,
   maxZ: ROOM.halfZ,
 };
-const PROCUREMENT_ARRIVALS = [35, 95];
-const PROCUREMENT_SPEED = 2.2;
-/** Seconds without a chase after cancelling contracts, and after giving up. */
-const PROCUREMENT_REST = 15;
+const PROCUREMENT_ARRIVALS = [35, 75];
+/** Auditors who come when the CMO is gone, and the seconds until they do. */
+const AUDITORS = 2;
+const AUDIT_DELAY = 3;
+export const MOST_VISITORS = PROCUREMENT_ARRIVALS.length + AUDITORS;
+/** They keep up with a growing ball, which gets faster as well. */
+const PROCUREMENT_SPEED = 1.8;
+const PROCUREMENT_SPEED_PER_RADIUS = 1.1;
+/** Seconds without a chase after cancelling contracts. Every visit buys a longer break. */
+const PROCUREMENT_REST = 14;
+const PROCUREMENT_EXTRA_REST = 8;
+/** Seconds of a chase, and of the break after giving up. */
 const PROCUREMENT_STAMINA = 9;
 const PROCUREMENT_BREATHER = 5;
 /** Share of the ball volume a single visit from procurement can cost. */
 const PROCUREMENT_CUT = 0.1;
-const MAX_CANCELLED = 8;
+const MAX_CANCELLED = 10;
+/** The CMO sprints away at this share of the ball's speed and then has to catch some breath. */
+const CMO_SPRINT = 0.72;
+const CMO_JOG = 0.3;
+const CMO_SPRINT_SECONDS = 3.2;
+const CMO_BREATH_SECONDS = 1.6;
+const CMO_CAUTION = 6;
+const ESCAPE_ROUTES = 16;
 /** Things this much too big can still be pushed, so they never trap the ball. */
 const PUSHABLE = 1.35;
 /** Share of the speed lost per step while pushing. */
@@ -54,8 +69,10 @@ interface Walker {
   targetX: number;
   targetZ: number;
   pause: number;
-  /** Seconds of chasing since the last pause. */
+  /** Seconds of chasing since the last pause, or of running away. */
   chased: number;
+  /** How often procurement has cancelled contracts. */
+  visits: number;
 }
 
 export class Game {
@@ -78,7 +95,7 @@ export class Game {
   private readonly walkers = new Map<number, Walker>();
   private events: GameEvent[] = [];
   private unlocked = 0;
-  private arrivals = 0;
+  private readonly arrivals = [...PROCUREMENT_ARRIVALS];
   private lastBump = Number.NEGATIVE_INFINITY;
   private epilogue: number | null = null;
 
@@ -97,6 +114,12 @@ export class Game {
 
   get maxSpeed() {
     return 3.6 + this.radius * 2.7;
+  }
+
+  /** What to swallow to win: first the CMO, then the ERP. */
+  get goal() {
+    const kind = this.has('cmo') ? 'erp' : 'cmo';
+    return this.items.find((item) => item.kind === kind && item.state !== 'stuck');
   }
 
   has(kind: KindId) {
@@ -211,6 +234,9 @@ export class Game {
     this.cost += item.cost;
     this.dropContents(item);
     if (item.kind === 'calendar') this.timeLeft += EXTENSION_SECONDS;
+    if (item.kind === 'cmo') {
+      for (let index = 0; index < AUDITORS; index++) this.arrivals.push(this.elapsed + AUDIT_DELAY);
+    }
     if (item.kind === 'erp') this.epilogue = ERP_EPILOGUE_SECONDS;
     this.events.push({ type: 'absorb', item });
   }
@@ -303,7 +329,8 @@ export class Game {
   private cancelContracts(procurement: Item, nx: number, nz: number) {
     const walker = this.walkerOf(procurement);
     if (walker.pause > 0) return;
-    walker.pause = PROCUREMENT_REST;
+    walker.pause = PROCUREMENT_REST + walker.visits * PROCUREMENT_EXTRA_REST;
+    walker.visits++;
     walker.chased = 0;
     this.ball.vx = nx * 6;
     this.ball.vz = nz * 6;
@@ -370,7 +397,7 @@ export class Game {
   private walkerOf(item: Item): Walker {
     let walker = this.walkers.get(item.id);
     if (!walker) {
-      walker = { targetX: item.x, targetZ: item.z, pause: this.rng() * 3, chased: 0 };
+      walker = { targetX: item.x, targetZ: item.z, pause: this.rng() * 3, chased: 0, visits: 0 };
       this.walkers.set(item.id, walker);
     }
     return walker;
@@ -383,19 +410,24 @@ export class Game {
       const awayX = item.x - this.ball.x;
       const awayZ = item.z - this.ball.z;
       const distance = Math.hypot(awayX, awayZ) || 1;
-      const scared = this.canSwallow(item) && distance < this.radius + 5;
+      const caution = item.kind === 'cmo' ? CMO_CAUTION : 5;
+      const scared = this.canSwallow(item) && distance < this.radius + caution;
       walker.pause = Math.max(walker.pause - dt, 0);
 
       let speed = 0;
       let directionX = 0;
       let directionZ = 0;
-      if (scared) {
-        speed = item.kind === 'cmo' ? 3.4 : 2.6;
+      if (scared && item.kind === 'cmo') {
+        walker.chased = (walker.chased + dt) % (CMO_SPRINT_SECONDS + CMO_BREATH_SECONDS);
+        speed = this.maxSpeed * (walker.chased < CMO_SPRINT_SECONDS ? CMO_SPRINT : CMO_JOG);
+        [directionX, directionZ] = this.findEscape(item, awayX / distance, awayZ / distance);
+      } else if (scared) {
+        speed = 2.6;
         directionX = awayX / distance;
         directionZ = awayZ / distance;
       } else if (walker.pause === 0) {
         if (item.kind === 'procurement') {
-          speed = PROCUREMENT_SPEED + this.radius * 0.5;
+          speed = PROCUREMENT_SPEED + this.radius * PROCUREMENT_SPEED_PER_RADIUS;
           directionX = -awayX / distance;
           directionZ = -awayZ / distance;
           walker.chased += dt;
@@ -429,6 +461,36 @@ export class Game {
     }
   }
 
+  /** The direction that leads away from the ball without ending at a wall or at furniture. */
+  private findEscape(person: Item, awayX: number, awayZ: number): [number, number] {
+    let best: [number, number] = [awayX, awayZ];
+    let bestScore = Number.NEGATIVE_INFINITY;
+    for (let route = 0; route < ESCAPE_ROUTES; route++) {
+      const angle = (route / ESCAPE_ROUTES) * Math.PI * 2;
+      const x = Math.sin(angle);
+      const z = Math.cos(angle);
+      // Turning takes effort, so nobody dithers between two equally good routes.
+      const ahead = x * Math.sin(person.yaw) + z * Math.cos(person.yaw);
+      let score = x * awayX + z * awayZ + ahead * 0.3;
+      for (const reach of [1.2, 3, 5]) {
+        const toX = person.x + x * reach;
+        const toZ = person.z + z * reach;
+        if (Math.abs(toX) > ROOM.halfX - 0.6 || Math.abs(toZ) > ROOM.halfZ - 0.6) score -= 1;
+        else if (reach < 4 && this.isBlocked(toX, toZ, person.radius)) score -= 0.7;
+      }
+      if (score <= bestScore) continue;
+      bestScore = score;
+      best = [x, z];
+    }
+    return best;
+  }
+
+  private isBlocked(x: number, z: number, radius: number) {
+    return this.solids.some(
+      (other) => other.state === 'resting' && overlap(x, z, radius, other) !== null,
+    );
+  }
+
   private keepPersonClear(person: Item, walker: Walker) {
     for (const other of this.solids) {
       if (other.state !== 'resting') continue;
@@ -450,12 +512,21 @@ export class Game {
   }
 
   private sendProcurement() {
-    const arrival = PROCUREMENT_ARRIVALS[this.arrivals];
-    if (arrival === undefined || this.elapsed < arrival) return;
-    this.arrivals++;
-    const entrance = [...PROCUREMENT_ENTRANCES].sort(
+    const due = this.arrivals.findIndex((arrival) => this.elapsed >= arrival);
+    if (due === -1) return;
+    this.arrivals.splice(due, 1);
+    // Several visitors at once come from different sides.
+    const isTaken = ([x, z]: readonly [number, number]) =>
+      this.items.some(
+        (item) =>
+          item.kind === 'procurement' &&
+          item.state === 'resting' &&
+          Math.hypot(item.x - x, item.z - z) < 2,
+      );
+    const entrances = [...PROCUREMENT_ENTRANCES].sort(
       (a, b) => this.distanceTo(b) - this.distanceTo(a),
-    )[0];
+    );
+    const entrance = entrances.find((place) => !isTaken(place)) ?? entrances[0];
     if (!entrance) return;
     const item: Item = {
       id: this.items.length,

@@ -42,13 +42,14 @@ const QUIPS: Partial<Record<KindId, Record<number, string>>> = {
   table: { 1: 'That meeting is over.' },
   silo: { 1: 'Data silo broken down. By you.', 3: 'All silos connected. Technically.' },
   billboard: { 1: 'Brand awareness is hard to measure. This one weighs 2 tonnes.' },
-  cmo: { 1: 'You swallowed the CMO!' },
+  cmo: { 1: 'You swallowed the CMO! Now get the old ERP.' },
   erp: { 1: 'The ERP moved for the first time since 1997!' },
 };
 
 export const quipFor = (kind: KindId, count: number): string | null => QUIPS[kind]?.[count] ?? null;
 
-export const metres = (radius: number) => `${(radius * 2).toFixed(2)} m`;
+/** The space does not break, so the unit stays with its number. */
+export const metres = (radius: number) => `${(radius * 2).toFixed(2)}\u00a0m`;
 
 export const tooBig = (item: Item) => {
   const { plural, need } = kindOf(item.kind);
@@ -57,10 +58,20 @@ export const tooBig = (item: Item) => {
 
 export const unlocked = (kind: KindId) => `Big enough for ${kindOf(kind).plural}`;
 
-export const procurementArrives = (swallowable: boolean) =>
-  swallowable
-    ? 'Procurement is coming, and you are big enough. Swallow them!'
+export const growFrom = (radius: number) =>
+  `Grow from ${metres(radius)} to ${metres(kindOf('cmo').need)} before the quarter ends.`;
+
+export const goalInReach = (kind: 'cmo' | 'erp') =>
+  kind === 'cmo'
+    ? 'You are big enough. Hunt down the CMO!'
+    : 'You are big enough. Get the ERP in the server room!';
+
+export const procurementArrives = (swallowable: boolean, cmoIsGone: boolean) => {
+  if (swallowable) return 'Procurement is coming, and you are big enough. Swallow them!';
+  return cmoIsGone
+    ? 'The CFO has noticed. Two auditors are after you!'
     : 'Procurement is coming. Keep away from the red suit!';
+};
 
 export const cancelled = (count: number) =>
   count === 0

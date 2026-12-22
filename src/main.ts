@@ -1,7 +1,15 @@
 import './ui/style.css';
 import { Sound } from './audio/sound';
 import { type KindId, kindOf } from './game/catalog';
-import { cancelled, procurementArrives, quipFor, tooBig, unlocked } from './game/copy';
+import {
+  cancelled,
+  goalInReach,
+  growFrom,
+  procurementArrives,
+  quipFor,
+  tooBig,
+  unlocked,
+} from './game/copy';
 import type { Item } from './game/layout';
 import { createReport, euros, type Report, shortEuros } from './game/report';
 import { EXTENSION_SECONDS, Game, type GameEvent, STEP } from './game/simulation';
@@ -17,6 +25,8 @@ import { readBest, readMuted, saveMuted } from './ui/storage';
 const MAX_FRAME_SECONDS = 0.1;
 const TICKING_SECONDS = 10;
 const TOO_BIG_PAUSE_MS = 2500;
+/** How long the camera shows the CMO before the first round. */
+const BRIEFING_SECONDS = 4;
 
 class App {
   private readonly canvas = byId<HTMLCanvasElement>('scene');
@@ -42,10 +52,15 @@ class App {
   private readonly counts = new Map<KindId, number>();
   private lastTooBig = 0;
   private lastTick = 0;
+  private briefingLeft = 0;
+  private briefed = false;
 
   constructor() {
     this.connectButtons();
     window.addEventListener('resize', () => this.stage.resize());
+    // Captured, so the controls already get the key or touch that skips the briefing.
+    window.addEventListener('keydown', this.skipBriefing, true);
+    window.addEventListener('pointerdown', this.skipBriefing, true);
     window.addEventListener('keydown', this.onKeyDown);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.pause();
@@ -58,6 +73,8 @@ class App {
     });
     this.updateMuteButton(readMuted());
     this.showTitle();
+    this.stage.warmUp();
+    this.sound.prepare();
     requestAnimationFrame(this.frame);
   }
 
@@ -89,8 +106,39 @@ class App {
     this.stage.load(this.game);
     this.hud.reset();
     this.popups.clear();
-    this.goTo('playing');
+    this.hud.update(this.game, performance.now());
     (document.activeElement as HTMLElement | null)?.blur();
+    if (this.briefed) this.play();
+    else this.brief();
+  }
+
+  /** Shows who has to be swallowed. Only before the first round. */
+  private brief() {
+    this.briefed = true;
+    this.briefingLeft = BRIEFING_SECONDS;
+    byId('briefing-size').textContent = growFrom(this.game.radius);
+    this.stage.show(this.game.goal ?? null);
+    this.goTo('briefing');
+  }
+
+  private skipBriefing = (event: Event) => {
+    if (this.screen !== 'briefing') return;
+    if (event instanceof KeyboardEvent) {
+      if (event.repeat || event.ctrlKey || event.metaKey) return;
+      // Would be a dash as soon as the round runs.
+      if (event.code === 'Space') event.stopPropagation();
+    }
+    this.endBriefing();
+  };
+
+  private endBriefing() {
+    this.stage.show(null);
+    this.play();
+  }
+
+  private play() {
+    this.lastFrame = performance.now();
+    this.goTo('playing');
     this.hud.say('Start small: cookies, tags and sticky notes', performance.now(), 1);
   }
 
@@ -129,7 +177,10 @@ class App {
       this.stage.renderTitle(dt);
       return;
     }
-    if (this.screen === 'playing') this.advance(dt, now);
+    if (this.screen === 'briefing') {
+      this.briefingLeft -= dt;
+      if (this.briefingLeft <= 0) this.endBriefing();
+    } else if (this.screen === 'playing') this.advance(dt, now);
     this.stage.renderGame(this.game, this.leftover / STEP, this.previous, dt);
   };
 
@@ -203,12 +254,16 @@ class App {
       case 'unlock':
         this.stage.unlock(event.kind);
         this.sound.unlockSize();
-        this.hud.say(unlocked(event.kind), now, 0);
+        this.announce(event.kind, now);
         break;
       case 'procurement':
         this.stage.addPerson(event.item);
         this.sound.warn();
-        this.hud.say(procurementArrives(this.game.canSwallow(event.item)), now, 2);
+        this.hud.say(
+          procurementArrives(this.game.canSwallow(event.item), this.game.has('cmo')),
+          now,
+          2,
+        );
         break;
       case 'dash':
         this.stage.dash(this.game.ball.vx, this.game.ball.vz);
@@ -218,6 +273,13 @@ class App {
         this.end();
         break;
     }
+  }
+
+  private announce(kind: KindId, now: number) {
+    const { goal } = this.game;
+    if (kind === goal?.kind && (kind === 'cmo' || kind === 'erp'))
+      this.hud.say(goalInReach(kind), now, 2);
+    else this.hud.say(unlocked(kind), now, 0);
   }
 
   private onKeyDown = (event: KeyboardEvent) => {

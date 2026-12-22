@@ -12,10 +12,14 @@ import {
 } from 'three';
 import { KIND_IDS, type KindId, kindOf } from '../game/catalog';
 import type { Item } from '../game/layout';
+import { MOST_VISITORS } from '../game/simulation';
 import { ContactShadows } from './contact-shadows';
 import { buildProp } from './props';
 
-const SPARE_SLOTS = 2;
+/** For the people who walk in during a round. */
+const SPARE_SLOTS = MOST_VISITORS;
+/** Flatter things only get a contact shadow. A real one would cost time and be invisible. */
+const LOWEST_CASTER = 0.1;
 const SHAKE_SECONDS = 0.35;
 /** Small things on a big ball are drawn larger, so the ball never looks bare. */
 const SMALLEST_SHARE = 0.36;
@@ -134,6 +138,15 @@ export class ItemsView {
     this.shadows.dispose();
     this.world.removeFromParent();
     this.onBall.removeFromParent();
+  }
+
+  /** Makes every mesh draw something in the next frame, so its shaders are ready early. */
+  warmUp() {
+    for (const layer of this.layers.values()) {
+      layer.loose.count = Math.max(layer.loose.count, 1);
+      layer.attached.count = Math.max(layer.attached.count, 1);
+      layer.looseDirty = layer.attachedDirty = true;
+    }
   }
 
   add(item: Item) {
@@ -311,7 +324,7 @@ function createMesh(kind: KindId, material: Material, capacity: number) {
   const mesh = new InstancedMesh(geometry, material, capacity);
   mesh.instanceMatrix.setUsage(DynamicDrawUsage);
   mesh.count = 0;
-  mesh.castShadow = true;
+  mesh.castShadow = kindOf(kind).height > LOWEST_CASTER;
   mesh.receiveShadow = true;
   mesh.frustumCulled = false;
   return mesh;
