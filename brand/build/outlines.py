@@ -14,7 +14,7 @@ from fontTools.ttLib import TTFont
 
 HERE = Path(__file__).parent
 WORDMARK = "Suiteball"
-PHRASES = ["There is a tool for that.", "Free trial", "CDP"]
+PHRASES = ["There is a tool for that.", "Free trial", "CDP", "Start buying"]
 
 font = TTFont(HERE.parent / "fonts" / "bagel-fat-one-latin-400-normal.woff2")
 font.flavor = None

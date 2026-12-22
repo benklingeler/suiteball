@@ -150,6 +150,15 @@ function icon(padding: number) {
   );
 }
 
+/** The start button of the game, for places that only show images, like the readme. */
+function startButton() {
+  return (
+    `<rect y="6" width="260" height="66" rx="16" fill="${C.ink}"/>` +
+    `<rect width="260" height="66" rx="16" fill="${C.pink}"/>` +
+    phrase('Start buying', 130, 44, 31, C.ink, 'middle')
+  );
+}
+
 const PLANS: Record<string, string> = {
   'bundle-trial': bundle('curious', [['cookie', 38, 1.15]]),
   'bundle-team': bundle('hungry', TEAM_STACK),
@@ -183,6 +192,7 @@ await save('favicon', svg(-108, -108, 216, 216, ball(15), 'Suiteball'), { 'favic
 await save('share', svg(0, 0, 1200, 630, shareImage(), 'Suiteball: there is a tool for that'), {
   share: 1200,
 });
+await save('start-button', svg(0, 0, 260, 72, startButton(), 'Start buying'));
 for (const [name, content] of Object.entries(PLANS)) {
   await save(name, svg(-190, -190, 380, 300, content, 'Bundle'), { [name]: 1200 });
 }
