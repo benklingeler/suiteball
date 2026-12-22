@@ -1,7 +1,17 @@
 {
   "name": "suiteball",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
+  "description": "A 3D browser game about buying too much marketing software",
+  "license": "MIT",
+  "author": "Ben Klingeler",
+  "homepage": "https://suiteball.xyz",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/benklingeler/suiteball.git"
+  },
+  "bugs": "https://github.com/benklingeler/suiteball/issues",
+  "packageManager": "bun@1.3.14",
   "type": "module",
   "scripts": {
     "dev": "vite",

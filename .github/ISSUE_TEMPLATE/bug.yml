@@ -1,0 +1,24 @@
+name: Bug
+description: Something in the game is broken
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Add a screenshot or a video if you can.
+      placeholder: The ball got stuck between the sofa and the wall.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be repeated?
+      placeholder: Roll below the sofa in the meeting room at about 1.80 m.
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser
+      placeholder: Pixel 10, Chrome 148
+    validations:
+      required: true

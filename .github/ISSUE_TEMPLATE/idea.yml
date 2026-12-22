@@ -1,0 +1,11 @@
+name: Idea
+description: A tool, a joke or a feature the office is missing
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should be added?
+      placeholder: A printer that only prints consent forms.
+    validations:
+      required: true
