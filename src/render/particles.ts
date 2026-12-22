@@ -120,7 +120,7 @@ export class Particles {
 
 export const createConfetti = () =>
   new Particles(new BoxGeometry(1, 0.12, 0.7), {
-    capacity: 260,
+    capacity: 380,
     gravity: 9,
     drag: 1.2,
     life: [0.7, 1.4],
@@ -130,7 +130,7 @@ export const createConfetti = () =>
 
 export const createDust = () =>
   new Particles(new IcosahedronGeometry(0.5, 1), {
-    capacity: 90,
+    capacity: 130,
     gravity: -0.4,
     drag: 3.5,
     life: [0.35, 0.65],

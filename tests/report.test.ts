@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { KIND_IDS, kindOf } from '../src/game/catalog';
-import { cancelled, quipFor } from '../src/game/copy';
+import { cancelled, isRemarkableBundle, quipFor } from '../src/game/copy';
 import { buildLayout, type Item, START } from '../src/game/layout';
 import { createReport, shareText, shortEuros } from '../src/game/report';
+import { shortenLines } from '../src/ui/share-image';
 
 const office = buildLayout(1);
 const take = (kind: Item['kind'], count = 1) =>
@@ -30,6 +31,17 @@ describe('report', () => {
     expect(verdict(...take('cookie', 60))).toBe('Budget frozen');
     expect(verdict(...take('cmo'))).toBe('Fully stacked');
     expect(verdict(...take('cmo'), ...take('erp'))).toBe('Total stack overload');
+    expect(verdict(...take('cookie', 60), ...take('erp'))).toBe('Budget frozen');
+  });
+
+  it('sums up the cheapest categories in the shared picture', () => {
+    const line = (label: string, cost: number) => ({ label, quantity: 2, cost });
+    const four = [line('A', 40), line('B', 30), line('C', 20), line('D', 10)];
+    expect(shortenLines({ lines: four })).toEqual(four);
+    expect(shortenLines({ lines: [...four, line('E', 5)] })).toEqual([
+      ...four.slice(0, 3),
+      { label: 'Everything else', quantity: 4, cost: 15 },
+    ]);
   });
 
   it('mentions the CMO in the shared text only after a win', () => {
@@ -57,6 +69,11 @@ describe('copy', () => {
   it('tells a joke only at its milestone', () => {
     expect(quipFor('rack', 2)).toContain('Second CDP');
     expect(quipFor('rack', 3)).toBeNull();
+  });
+
+  it('announces only a few bundles', () => {
+    const sizes = Array.from({ length: 30 }, (_, index) => (index + 1) * 10);
+    expect(sizes.filter(isRemarkableBundle)).toEqual([10, 50, 100, 200, 300]);
   });
 
   it('uses the right plural', () => {

@@ -13,13 +13,17 @@ export function pulse(element: HTMLElement, size = 1.16, duration = 220) {
 
 const LARGEST_NUMBER = 7;
 
-/** Prices that rise from the place where something was swallowed. */
+/** Prices that rise from the place where something was swallowed, and milestones, which stand alone. */
 export class Popups {
   constructor(private readonly layer: HTMLElement) {}
 
-  show(text: string, { x, y }: { x: number; y: number }) {
-    if (prefersCalm.matches || this.layer.childElementCount >= LARGEST_NUMBER) return;
+  show(text: string, { x, y }: { x: number; y: number }, isMilestone = false) {
+    if (prefersCalm.matches) return;
+    if (isMilestone) this.clear();
+    const isBusy = this.layer.childElementCount >= LARGEST_NUMBER;
+    if (isBusy || this.layer.querySelector('.milestone')) return;
     const popup = document.createElement('span');
+    popup.classList.toggle('milestone', isMilestone);
     popup.textContent = text;
     popup.style.left = `${x}px`;
     popup.style.top = `${y}px`;

@@ -1,5 +1,9 @@
 /** Lift music and effects, all synthesised, so the game ships without audio files. */
 
+import type { Boost } from '../game/simulation';
+
+/** How much faster the music plays while the time runs out. */
+const HURRY = 1.35;
 const TEMPO = 116;
 const BEAT = 60 / TEMPO;
 const LOOKAHEAD_SECONDS = 0.25;
@@ -52,6 +56,7 @@ export class Sound {
   private nextStepAt = 0;
   private combo = 0;
   private lastPop = 0;
+  private isHurried = false;
 
   constructor(private muted: boolean) {}
 
@@ -101,8 +106,14 @@ export class Sound {
     this.timer = undefined;
   }
 
+  /** Plays the music faster while the time runs out. */
+  hurry(isHurried: boolean) {
+    this.isHurried = isHurried;
+  }
+
   restartMusic() {
     this.step = 0;
+    this.isHurried = false;
     this.stopMusic();
     this.startMusic();
   }
@@ -150,6 +161,37 @@ export class Sound {
   unlockSize() {
     this.tone({ from: frequency(76), length: 0.12, volume: 0.12, type: 'triangle' });
     this.tone({ from: frequency(83), length: 0.2, volume: 0.12, type: 'triangle', delay: 0.09 });
+  }
+
+  boost(boost: Boost) {
+    if (boost === 'magnet') {
+      this.tone({ from: 180, to: 720, length: 0.45, volume: 0.16, type: 'sawtooth' });
+      this.tone({ from: 270, to: 1080, length: 0.45, volume: 0.08, type: 'triangle' });
+      return;
+    }
+    this.hiss(0.25, 0.16, 4200);
+    for (const [index, note] of [72, 76, 79].entries()) {
+      const delay = 0.06 + index * 0.06;
+      this.tone({ from: frequency(note), length: 0.12, volume: 0.14, type: 'triangle', delay });
+    }
+  }
+
+  /** Every bundle in a row sounds higher than the one before. */
+  bundle(size: number) {
+    const root = 72 + Math.min(Math.floor(size / 10) - 1, 6) * 2;
+    for (const [index, step] of [0, 7, 12].entries()) {
+      const from = frequency(root + step);
+      this.tone({ from, length: 0.22, volume: 0.15, type: 'square', delay: index * 0.07 });
+    }
+  }
+
+  /** The ball has grown by another metre. */
+  milestone() {
+    this.tone({ from: 90, to: 45, length: 0.4, volume: 0.4 });
+    for (const [index, note] of [67, 74, 79, 83].entries()) {
+      const delay = index * 0.07;
+      this.tone({ from: frequency(note), length: 0.3, volume: 0.15, type: 'triangle', delay });
+    }
   }
 
   tick() {
@@ -217,7 +259,7 @@ export class Sound {
     while (this.nextStepAt < context.currentTime + LOOKAHEAD_SECONDS) {
       this.playStep(this.step, this.nextStepAt);
       this.step = (this.step + 1) % (STEPS_PER_BAR * BARS.length * 2);
-      this.nextStepAt += BEAT / 4;
+      this.nextStepAt += BEAT / 4 / (this.isHurried ? HURRY : 1);
     }
   }
 

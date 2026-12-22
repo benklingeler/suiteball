@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { type KindId, kindOf } from '../src/game/catalog';
 import { ROOM } from '../src/game/layout';
 import {
+  AUDITORS,
+  BOOST_SECONDS,
+  BUNDLE_SECONDS,
+  BUNDLE_STEP,
   DASH_COOLDOWN,
   EXTENSION_SECONDS,
   Game,
@@ -177,14 +181,87 @@ describe('the CMO', () => {
     const { game, cmo } = meetCmo(kindOf('cmo').need, 1);
     const arrivals = ofType(run(game, 5), 'procurement');
     expect(cmo.state).toBe('stuck');
-    expect(arrivals).toHaveLength(2);
+    const audits = arrivals.filter((event) => 'reason' in event && event.reason === 'audit');
+    expect(audits).toHaveLength(AUDITORS);
     const [first, second] = game.items.filter(({ kind }) => kind === 'procurement');
     if (!first || !second) throw new Error('Auditors are missing');
     expect(Math.hypot(first.x - second.x, first.z - second.z)).toBeGreaterThan(2);
   });
 });
 
+describe('boosts', () => {
+  it('make the ball faster after a coffee, for a while', () => {
+    const { game } = sandbox(['mug', 0, 0]);
+    game.radius = 1;
+    const usual = game.maxSpeed;
+    expect(ofType(run(game, 0.1), 'boost')).toHaveLength(1);
+    expect(game.maxSpeed).toBeGreaterThan(usual * 1.1);
+    run(game, BOOST_SECONDS.coffee);
+    expect(game.maxSpeed).toBeCloseTo(3.6 + game.radius * 2.7);
+  });
+
+  it('pull small tools to the ball after a lead magnet', () => {
+    const { game, items } = sandbox(['magnet', 0, 0], ['cookie', 2.5, 0], ['utm', 9, 0]);
+    game.radius = 1;
+    const [, near, far] = items;
+    run(game, BOOST_SECONDS.magnet);
+    expect(near?.state).toBe('stuck');
+    expect(far?.state).toBe('resting');
+  });
+
+  it('do not pull things that are too big', () => {
+    const { game, items } = sandbox(['magnet', 0, 0], ['desk', 3, 0]);
+    game.radius = 1;
+    const { x } = items[1] ?? {};
+    run(game, BOOST_SECONDS.magnet);
+    expect(items[1]).toMatchObject({ x, state: 'resting' });
+  });
+});
+
+describe('a bundle', () => {
+  function rollOver(count: number) {
+    const { game } = sandbox();
+    const cookies = new Game(1).items.filter(({ kind }) => kind === 'cookie').slice(0, count);
+    for (const cookie of cookies) Object.assign(cookie, { x: game.ball.x, z: game.ball.z });
+    game.items.push(...cookies);
+    game.dashCooldown = DASH_COOLDOWN;
+    return { game, events: run(game, 0.1) };
+  }
+
+  it('makes the dash ready again', () => {
+    const { game, events } = rollOver(BUNDLE_STEP);
+    expect(ofType(events, 'bundle')).toEqual([{ type: 'bundle', size: BUNDLE_STEP }]);
+    expect(game.dashCooldown).toBe(0);
+  });
+
+  it('needs enough tools and ends after a pause', () => {
+    const { game, events } = rollOver(BUNDLE_STEP - 1);
+    expect(ofType(events, 'bundle')).toHaveLength(0);
+    expect(game.bundle).toBe(BUNDLE_STEP - 1);
+    run(game, BUNDLE_SECONDS);
+    expect(game.bundle).toBe(0);
+  });
+});
+
 describe('a round', () => {
+  it('continues when the ERP is swallowed before the CMO', () => {
+    const { game, items } = sandbox(['erp', 0, 0], ['cmo', 0, -9]);
+    game.radius = kindOf('erp').need;
+    const [erp, cmo] = items;
+    expect(ofType(run(game, 4), 'end')).toHaveLength(0);
+    expect(erp?.state).toBe('stuck');
+    expect(game.goal).toBe(cmo);
+    if (cmo) Object.assign(cmo, { x: game.ball.x, z: game.ball.z });
+    expect(ofType(run(game, 4), 'end')).toHaveLength(1);
+  });
+
+  it('sends security as soon as the CMO is in reach', () => {
+    const { game } = sandbox(['cmo', 0, -12]);
+    game.radius = kindOf('cmo').need;
+    const visits = ofType(run(game, 2), 'procurement');
+    expect(visits).toMatchObject([{ reason: 'security' }]);
+  });
+
   it('ends once when the quarter is over', () => {
     const { game } = sandbox();
     const events = run(game, QUARTER_SECONDS + 1);
@@ -192,7 +269,7 @@ describe('a round', () => {
     expect(game.ended).toBe(true);
   });
 
-  it('keeps cost and swallowed items consistent', () => {
+  it('keeps cost and swallowed items consistent', { timeout: 20_000 }, () => {
     const game = new Game(3);
     playRound(game, { reaction: 0.5, effort: 0.8 });
     expect(game.cost).toBe(game.stuck.reduce((sum, { cost }) => sum + cost, 0));

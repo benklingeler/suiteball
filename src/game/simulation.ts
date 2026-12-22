@@ -16,11 +16,13 @@ const FULL_ROOM: Area = {
   minZ: -ROOM.halfZ,
   maxZ: ROOM.halfZ,
 };
-const PROCUREMENT_ARRIVALS = [35, 75];
+const PROCUREMENT_ARRIVALS = [35, 70, 100];
+/** Somebody who protects the CMO as soon as the ball is big enough for the hunt. */
+const SECURITY_DELAY = 1;
 /** Auditors who come when the CMO is gone, and the seconds until they do. */
-const AUDITORS = 2;
+export const AUDITORS = 3;
 const AUDIT_DELAY = 3;
-export const MOST_VISITORS = PROCUREMENT_ARRIVALS.length + AUDITORS;
+export const MOST_VISITORS = PROCUREMENT_ARRIVALS.length + 1 + AUDITORS;
 /** They keep up with a growing ball, which gets faster as well. */
 const PROCUREMENT_SPEED = 1.8;
 const PROCUREMENT_SPEED_PER_RADIUS = 1.1;
@@ -34,11 +36,22 @@ const PROCUREMENT_BREATHER = 5;
 const PROCUREMENT_CUT = 0.1;
 const MAX_CANCELLED = 10;
 /** The CMO sprints away at this share of the ball's speed and then has to catch some breath. */
-const CMO_SPRINT = 0.72;
-const CMO_JOG = 0.3;
-const CMO_SPRINT_SECONDS = 3.2;
-const CMO_BREATH_SECONDS = 1.6;
-const CMO_CAUTION = 6;
+const CMO_SPRINT = 0.8;
+const CMO_JOG = 0.38;
+const CMO_SPRINT_SECONDS = 3.6;
+const CMO_BREATH_SECONDS = 1.4;
+const CMO_CAUTION = 7;
+/** Seconds of the effects of swallowed tools. */
+export const BOOST_SECONDS = { magnet: 3.5, coffee: 4 } as const;
+/** A machine keeps you awake for longer than a mug. */
+const MACHINE_COFFEE_SECONDS = 9;
+const COFFEE_SPEED = 1.22;
+/** Metres from the surface of the ball in which a magnet works. */
+const MAGNET_REACH = 2.4;
+/** Seconds until the next catch before a bundle is over. */
+export const BUNDLE_SECONDS = 1.6;
+/** Every time a bundle grows by this many tools, the dash is ready again. */
+export const BUNDLE_STEP = 10;
 const ESCAPE_ROUTES = 16;
 /** Things this much too big can still be pushed, so they never trap the ball. */
 const PUSHABLE = 1.35;
@@ -55,13 +68,27 @@ export interface Input {
   dash: boolean;
 }
 
+/** Share of its volume that a tool adds to the ball. It decides how long a round stays exciting. */
+const SMALL_TOOL_GROWTH = 0.6;
+const LARGE_TOOL_GROWTH = 0.78;
+const LARGE_FROM = 0.9;
+
+const growthOf = ({ growth, need }: Kind) =>
+  growth * (need < LARGE_FROM ? SMALL_TOOL_GROWTH : LARGE_TOOL_GROWTH);
+
+export type Boost = keyof typeof BOOST_SECONDS;
+
+export type VisitReason = 'contracts' | 'security' | 'audit';
+
 export type GameEvent =
   | { type: 'absorb'; item: Item }
+  | { type: 'boost'; boost: Boost }
+  | { type: 'bundle'; size: number }
   | { type: 'bump'; item: Item; speed: number }
   | { type: 'push'; item: Item }
   | { type: 'cancel'; items: Item[] }
   | { type: 'unlock'; kind: KindId }
-  | { type: 'procurement'; item: Item }
+  | { type: 'procurement'; item: Item; reason: VisitReason }
   | { type: 'dash' }
   | { type: 'end' };
 
@@ -88,6 +115,11 @@ export class Game {
   dashCooldown = 0;
   cost = 0;
   ended = false;
+  /** Seconds left of each effect. */
+  readonly boosts: Record<Boost, number> = { magnet: 0, coffee: 0 };
+  /** Tools swallowed in quick succession, and the seconds left for the next one. */
+  bundle = 0;
+  bundleLeft = 0;
 
   private readonly rng: Rng;
   /** Furniture that people walk around. */
@@ -95,7 +127,9 @@ export class Game {
   private readonly walkers = new Map<number, Walker>();
   private events: GameEvent[] = [];
   private unlocked = 0;
-  private readonly arrivals = [...PROCUREMENT_ARRIVALS];
+  private readonly arrivals: { at: number; reason: VisitReason }[] = PROCUREMENT_ARRIVALS.map(
+    (at) => ({ at, reason: 'contracts' }),
+  );
   private lastBump = Number.NEGATIVE_INFINITY;
   private epilogue: number | null = null;
 
@@ -112,8 +146,13 @@ export class Game {
     return Math.hypot(this.ball.vx, this.ball.vz);
   }
 
-  get maxSpeed() {
+  /** Without coffee. */
+  private get baseSpeed() {
     return 3.6 + this.radius * 2.7;
+  }
+
+  get maxSpeed() {
+    return this.baseSpeed * (this.boosts.coffee > 0 ? COFFEE_SPEED : 1);
   }
 
   /** What to swallow to win: first the CMO, then the ERP. */
@@ -137,8 +176,10 @@ export class Game {
     if (this.epilogue === null) this.timeLeft = Math.max(this.timeLeft - dt, 0);
     else this.epilogue -= dt;
 
+    this.wearOff(dt);
     this.steer(input, dt);
     this.movePeople(dt);
+    this.pullTools();
     this.moveFlying(dt);
     this.touchItems(dt);
     this.sendProcurement();
@@ -149,6 +190,37 @@ export class Game {
       this.events.push({ type: 'end' });
     }
     return this.events;
+  }
+
+  private wearOff(dt: number) {
+    const { boosts } = this;
+    boosts.magnet = Math.max(boosts.magnet - dt, 0);
+    boosts.coffee = Math.max(boosts.coffee - dt, 0);
+    this.bundleLeft = Math.max(this.bundleLeft - dt, 0);
+    if (this.bundleLeft === 0) this.bundle = 0;
+  }
+
+  private startBoost(boost: Boost, seconds: number) {
+    this.boosts[boost] = Math.max(this.boosts[boost], seconds);
+    this.events.push({ type: 'boost', boost });
+  }
+
+  /** A lead magnet makes everything small enough jump towards the ball. */
+  private pullTools() {
+    if (this.boosts.magnet === 0) return;
+    const { ball, radius } = this;
+    for (const item of this.items) {
+      if (item.state === 'stuck' || item.immune > 0 || !this.canSwallow(item)) continue;
+      const { height, person } = kindOf(item.kind);
+      if (person || height > radius * 1.3) continue;
+      const dx = ball.x - item.x;
+      const dz = ball.z - item.z;
+      const distance = Math.hypot(dx, dz) || 1;
+      if (distance > radius + MAGNET_REACH) continue;
+      const speed = 3 + this.speed * 0.7;
+      const lift = item.y < 0.05 ? 1.6 : item.vy;
+      this.launch(item, (dx / distance) * speed, lift, (dz / distance) * speed);
+    }
   }
 
   private steer(input: Input, dt: number) {
@@ -230,15 +302,28 @@ export class Game {
   private absorb(item: Item, kind: Kind) {
     item.state = 'stuck';
     this.stuck.push(item);
-    this.radius = Math.cbrt(this.radius ** 3 + kind.growth);
+    this.radius = Math.cbrt(this.radius ** 3 + growthOf(kind));
     this.cost += item.cost;
     this.dropContents(item);
     if (item.kind === 'calendar') this.timeLeft += EXTENSION_SECONDS;
     if (item.kind === 'cmo') {
-      for (let index = 0; index < AUDITORS; index++) this.arrivals.push(this.elapsed + AUDIT_DELAY);
+      const audit = { at: this.elapsed + AUDIT_DELAY, reason: 'audit' } as const;
+      for (let index = 0; index < AUDITORS; index++) this.arrivals.push(audit);
     }
-    if (item.kind === 'erp') this.epilogue = ERP_EPILOGUE_SECONDS;
+    if (this.has('cmo') && this.has('erp')) this.epilogue ??= ERP_EPILOGUE_SECONDS;
     this.events.push({ type: 'absorb', item });
+    if (item.kind === 'magnet') this.startBoost('magnet', BOOST_SECONDS.magnet);
+    if (item.kind === 'mug') this.startBoost('coffee', BOOST_SECONDS.coffee);
+    if (item.kind === 'coffee') this.startBoost('coffee', MACHINE_COFFEE_SECONDS);
+    this.growBundle();
+  }
+
+  private growBundle() {
+    this.bundle++;
+    this.bundleLeft = BUNDLE_SECONDS;
+    if (this.bundle % BUNDLE_STEP !== 0) return;
+    this.dashCooldown = 0;
+    this.events.push({ type: 'bundle', size: this.bundle });
   }
 
   private dropContents(support: Item) {
@@ -334,13 +419,14 @@ export class Game {
     walker.chased = 0;
     this.ball.vx = nx * 6;
     this.ball.vz = nz * 6;
+    this.bundle = this.bundleLeft = 0;
 
     const cancelled = this.pickContractsToCancel();
     for (const item of cancelled) {
       this.stuck.splice(this.stuck.indexOf(item), 1);
       this.cost -= item.cost;
       this.radius = Math.cbrt(
-        Math.max(this.radius ** 3 - kindOf(item.kind).growth, START_RADIUS ** 3),
+        Math.max(this.radius ** 3 - growthOf(kindOf(item.kind)), START_RADIUS ** 3),
       );
       const angle = this.rng() * Math.PI * 2;
       const force = between(this.rng, 2, 4.5);
@@ -363,8 +449,8 @@ export class Game {
     const picked: Item[] = [];
     for (const item of this.stuck.toReversed()) {
       const kind = kindOf(item.kind);
-      if (kind.person || item.kind === 'calendar' || kind.growth > budget) continue;
-      budget -= kind.growth;
+      if (kind.person || item.kind === 'calendar' || growthOf(kind) > budget) continue;
+      budget -= growthOf(kind);
       picked.push(item);
       if (picked.length === MAX_CANCELLED) break;
     }
@@ -419,7 +505,7 @@ export class Game {
       let directionZ = 0;
       if (scared && item.kind === 'cmo') {
         walker.chased = (walker.chased + dt) % (CMO_SPRINT_SECONDS + CMO_BREATH_SECONDS);
-        speed = this.maxSpeed * (walker.chased < CMO_SPRINT_SECONDS ? CMO_SPRINT : CMO_JOG);
+        speed = this.baseSpeed * (walker.chased < CMO_SPRINT_SECONDS ? CMO_SPRINT : CMO_JOG);
         [directionX, directionZ] = this.findEscape(item, awayX / distance, awayZ / distance);
       } else if (scared) {
         speed = 2.6;
@@ -512,9 +598,9 @@ export class Game {
   }
 
   private sendProcurement() {
-    const due = this.arrivals.findIndex((arrival) => this.elapsed >= arrival);
-    if (due === -1) return;
-    this.arrivals.splice(due, 1);
+    const due = this.arrivals.findIndex(({ at }) => this.elapsed >= at);
+    const [arrival] = due === -1 ? [] : this.arrivals.splice(due, 1);
+    if (!arrival) return;
     // Several visitors at once come from different sides.
     const isTaken = ([x, z]: readonly [number, number]) =>
       this.items.some(
@@ -550,7 +636,7 @@ export class Game {
     };
     this.items.push(item);
     this.walkerOf(item).pause = 1.5;
-    this.events.push({ type: 'procurement', item });
+    this.events.push({ type: 'procurement', item, reason: arrival.reason });
   }
 
   private distanceTo([x, z]: readonly [number, number]) {
@@ -562,6 +648,8 @@ export class Game {
     for (;;) {
       const next = UNLOCK_ORDER[this.unlocked];
       if (next === undefined || this.radius < kindOf(next).need) break;
+      if (next === 'cmo' && !this.has('cmo'))
+        this.arrivals.push({ at: this.elapsed + SECURITY_DELAY, reason: 'security' });
       latest = next;
       this.unlocked++;
     }

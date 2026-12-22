@@ -29,26 +29,36 @@
   <body data-screen="loading">
     <canvas id="scene" aria-label="3D view of the office"></canvas>
 
+    <div id="bubbles" class="bubbles" aria-hidden="true"></div>
     <div id="popups" class="popups" aria-hidden="true"></div>
 
     <div id="hud" class="hud">
-      <div class="readout size">
+      <div class="readout">
         <span id="size" class="figure">0.56 m</span>
-        <div class="goal">
-          <div class="track"><div id="progress" class="bar"></div></div>
-          <span id="goal"></span>
-        </div>
+        <span>ball size</span>
       </div>
       <div class="readout clock">
         <span id="time" class="figure" role="timer">2:30</span>
         <span>left in Q4</span>
       </div>
-      <div class="readout money">
+      <div class="readout">
         <span id="cost" class="figure">€0</span>
         <span>a year</span>
       </div>
+      <div class="track"><div id="progress" class="bar"></div></div>
+      <p id="goal" class="goal"></p>
       <p id="message" class="message" role="status"></p>
       <ul id="feed" class="feed" aria-hidden="true"></ul>
+
+      <div id="beside" class="beside" aria-hidden="true">
+        <span id="bundle" class="bundle" hidden></span>
+        <span id="magnet" class="boost" hidden><span></span><span class="track"><span class="bar"></span></span></span>
+        <span id="coffee" class="boost" hidden><span></span><span class="track"><span class="bar"></span></span></span>
+      </div>
+      <div id="recharge" class="recharge fine-only" aria-hidden="true" hidden>
+        <span>Dash</span>
+        <div class="track"><div class="bar"></div></div>
+      </div>
     </div>
 
     <div id="briefing" class="briefing" role="status">
@@ -124,6 +134,27 @@
         <div class="actions">
           <button id="again" class="primary" type="button">Play again</button>
           <button id="share" class="secondary" type="button">Share result</button>
+        </div>
+      </section>
+
+      <section id="share-screen" class="screen dialog-screen" role="dialog" aria-modal="true" aria-labelledby="share-title">
+        <div class="paper share-paper">
+          <div class="share-head">
+            <h2 id="share-title">Share result</h2>
+            <button id="share-close" class="icon-button" type="button" aria-label="Back to the invoice">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6.500 6.500 11 11m0-11-11 11" /></svg>
+            </button>
+          </div>
+          <div class="share-frame">
+            <img id="share-picture" width="1080" height="1350" alt="" hidden />
+            <p id="share-status" role="status"></p>
+          </div>
+          <div class="actions">
+            <button id="share-send" class="primary" type="button" hidden>Share</button>
+            <button id="share-copy" class="primary" type="button" hidden>Copy image</button>
+            <button id="share-save" class="secondary" type="button" hidden>Save image</button>
+            <button id="share-text" class="secondary" type="button">Copy text</button>
+          </div>
         </div>
       </section>
 

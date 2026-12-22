@@ -1,3 +1,5 @@
+import type { Category } from '../game/catalog';
+
 /** Pink belongs to the player: the ball, its pointer and the main button. */
 export const COLORS = {
   pink: '#ff6b9d',
@@ -22,3 +24,15 @@ export const COLORS = {
   skinDark: '#8d5a3b',
   glass: '#c9eef0',
 } as const;
+
+/** What flies around when something is swallowed. */
+export const CRUMBS: Record<Category, readonly string[]> = {
+  tracking: [COLORS.cookie, COLORS.chocolate],
+  email: [COLORS.paper, COLORS.blue],
+  ads: [COLORS.tomato, COLORS.marigold],
+  analytics: [COLORS.blue, COLORS.marigold],
+  ai: [COLORS.teal, COLORS.mint],
+  data: [COLORS.blue, COLORS.steel],
+  people: [COLORS.pink, COLORS.marigold, COLORS.paper],
+  office: [COLORS.wood, COLORS.leaf],
+};

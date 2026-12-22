@@ -2,11 +2,14 @@ import './ui/style.css';
 import { Sound } from './audio/sound';
 import { type KindId, kindOf } from './game/catalog';
 import {
+  bundled,
   cancelled,
   goalInReach,
   growFrom,
+  isRemarkableBundle,
   procurementArrives,
   quipFor,
+  remark,
   tooBig,
   unlocked,
 } from './game/copy';
@@ -16,17 +19,24 @@ import { EXTENSION_SECONDS, Game, type GameEvent, STEP } from './game/simulation
 import { Controls } from './input/controls';
 import { DISPLAY_FONT } from './render/atlas';
 import { Stage } from './render/stage';
+import { Bubbles, type Place } from './ui/bubbles';
 import { byId, type Screen, showScreen } from './ui/dom';
-import { fillEndScreen, share } from './ui/end-screen';
+import { fillEndScreen } from './ui/end-screen';
 import { Hud } from './ui/hud';
 import { Popups } from './ui/motion';
+import { ShareDialog } from './ui/share-dialog';
+import { loadLogo, SHARE_HEIGHT, SHARE_WIDTH } from './ui/share-image';
 import { readBest, readMuted, saveMuted } from './ui/storage';
 
 const MAX_FRAME_SECONDS = 0.1;
 const TICKING_SECONDS = 10;
+const HURRY_SECONDS = 20;
 const TOO_BIG_PAUSE_MS = 2500;
 /** How long the camera shows the CMO before the first round. */
 const BRIEFING_SECONDS = 4;
+/** People talk when the ball is this close, measured from its surface. */
+const EARSHOT = 5;
+const CHAT_PAUSE_SECONDS = 1.6;
 
 class App {
   private readonly canvas = byId<HTMLCanvasElement>('scene');
@@ -36,6 +46,8 @@ class App {
   );
   private readonly hud = new Hud();
   private readonly popups = new Popups(byId('popups'));
+  private readonly bubbles = new Bubbles(byId('bubbles'));
+  private readonly shareDialog = new ShareDialog();
   private readonly sound = new Sound(readMuted());
   private readonly controls = new Controls({
     surface: this.canvas,
@@ -52,6 +64,9 @@ class App {
   private readonly counts = new Map<KindId, number>();
   private lastTooBig = 0;
   private lastTick = 0;
+  /** Largest size of the ball in this round, in whole metres. */
+  private metresReached = 0;
+  private chatPause = 0;
   private briefingLeft = 0;
   private briefed = false;
 
@@ -101,11 +116,12 @@ class App {
     this.report = null;
     this.counts.clear();
     this.leftover = 0;
-    this.lastTick = 0;
+    this.lastTick = this.metresReached = this.chatPause = 0;
     this.previous = { x: this.game.ball.x, z: this.game.ball.z };
     this.stage.load(this.game);
     this.hud.reset();
     this.popups.clear();
+    this.bubbles.clear();
     this.hud.update(this.game, performance.now());
     (document.activeElement as HTMLElement | null)?.blur();
     if (this.briefed) this.play();
@@ -139,7 +155,7 @@ class App {
   private play() {
     this.lastFrame = performance.now();
     this.goTo('playing');
-    this.hud.say('Start small: cookies, tags and sticky notes', performance.now(), 1);
+    this.hud.say('Start small: cookies, tags and UTM links', performance.now(), 1);
   }
 
   private pause() {
@@ -164,8 +180,23 @@ class App {
     if (this.report.won) this.sound.fanfare();
     else this.sound.lose();
     fillEndScreen(this.report);
+    // Fetched early, so the picture is there as soon as somebody wants to share it.
+    loadLogo().catch(() => undefined);
     this.goTo('end');
     byId('again').focus({ preventScroll: true });
+  }
+
+  private share() {
+    if (!this.report) return;
+    const scene = this.stage.portrait(SHARE_WIDTH, SHARE_HEIGHT);
+    this.goTo('share');
+    void this.shareDialog.open(this.report, scene);
+  }
+
+  private closeShare() {
+    this.shareDialog.close();
+    this.goTo('end');
+    byId('share').focus({ preventScroll: true });
   }
 
   private frame = (now: number) => {
@@ -182,7 +213,56 @@ class App {
       if (this.briefingLeft <= 0) this.endBriefing();
     } else if (this.screen === 'playing') this.advance(dt, now);
     this.stage.renderGame(this.game, this.leftover / STEP, this.previous, dt);
+    if (this.screen === 'playing') this.placeLabels(dt);
   };
+
+  /** Everything that belongs to a place in the office, as soon as the camera has moved. */
+  private placeLabels(dt: number) {
+    this.hud.follow(this.stage.locateBall());
+    this.chat(dt);
+    this.bubbles.update(dt, this.placeForBubble);
+  }
+
+  private placeForBubble = (item: Item) => {
+    const place = this.stage.locate(item);
+    return place && hasRoomForBubble(place) && !this.hud.isNextToBoosts(place) ? place : null;
+  };
+
+  /** The nearest person comments on the ball, or panics when it is big enough. */
+  private chat(dt: number) {
+    this.chatPause -= dt;
+    if (this.chatPause > 0 || this.bubbles.isFull) return;
+    const { ball, radius, heading } = this.game;
+    let nearest = radius + EARSHOT;
+    let speaker: Item | null = null;
+    for (const item of this.game.items) {
+      if (!kindOf(item.kind).person || item.kind === 'procurement') continue;
+      if (item.state !== 'resting' || this.bubbles.isTalking(item)) continue;
+      const dx = item.x - ball.x;
+      const dz = item.z - ball.z;
+      // A bubble between the camera and the ball would hide the player.
+      if (dx * Math.sin(heading) + dz * Math.cos(heading) > 0) continue;
+      const distance = Math.hypot(dx, dz);
+      if (distance > nearest || !this.placeForBubble(item)) continue;
+      nearest = distance;
+      speaker = item;
+    }
+    if (!speaker) return;
+    const isScared = this.game.canSwallow(speaker);
+    this.bubbles.say(speaker, remark(isScared, Math.random()), isScared);
+    this.chatPause = CHAT_PAUSE_SECONDS;
+  }
+
+  /** Celebrates every whole metre once. */
+  private celebrateSize() {
+    const reached = Math.floor(this.game.radius * 2);
+    if (reached <= this.metresReached) return;
+    this.metresReached = reached;
+    this.stage.milestone();
+    this.sound.milestone();
+    const { x, y, radius } = this.stage.locateBall();
+    this.popups.show(`${reached} m`, placeForMilestone(x, y - radius), true);
+  }
 
   private advance(dt: number, now: number) {
     this.leftover += dt;
@@ -191,12 +271,15 @@ class App {
       this.previous = { x: this.game.ball.x, z: this.game.ball.z };
       for (const event of this.game.step(this.controls.read())) this.react(event, now);
     }
+    if (this.screen !== 'playing') return;
+    this.celebrateSize();
     this.hud.update(this.game, now);
     this.tickDown();
   }
 
   private tickDown() {
     const second = Math.ceil(this.game.timeLeft);
+    this.sound.hurry(second <= HURRY_SECONDS);
     if (second > TICKING_SECONDS || second === this.lastTick || second === 0) return;
     this.lastTick = second;
     this.sound.tick();
@@ -210,7 +293,7 @@ class App {
         ? `+${EXTENSION_SECONDS} s`
         : item.cost > 0 && this.stage.isBigCatch(item) && shortEuros(item.cost);
     const place = text && this.stage.locate(item);
-    if (text && place) this.popups.show(text, place);
+    if (text && place && place.y > topOfFreeArea(place.x)) this.popups.show(text, place);
   }
 
   private react(event: GameEvent, now: number) {
@@ -259,11 +342,17 @@ class App {
       case 'procurement':
         this.stage.addPerson(event.item);
         this.sound.warn();
-        this.hud.say(
-          procurementArrives(this.game.canSwallow(event.item), this.game.has('cmo')),
-          now,
-          2,
-        );
+        this.hud.say(procurementArrives(this.game.canSwallow(event.item), event.reason), now, 2);
+        break;
+      case 'boost':
+        this.stage.boost(event.boost);
+        this.sound.boost(event.boost);
+        break;
+      case 'bundle':
+        this.stage.bundle();
+        this.sound.bundle(event.size);
+        if (isRemarkableBundle(event.size)) this.hud.say(bundled(event.size), now, 1);
+        navigator.vibrate?.(40);
         break;
       case 'dash':
         this.stage.dash(this.game.ball.vx, this.game.ball.vz);
@@ -285,6 +374,7 @@ class App {
   private onKeyDown = (event: KeyboardEvent) => {
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.code === 'KeyM') this.toggleMute();
+    if (event.code === 'Escape' && this.screen === 'share') this.closeShare();
     if (event.code !== 'Escape' && event.code !== 'KeyP') return;
     if (this.screen === 'playing') this.pause();
     else this.resume();
@@ -297,9 +387,8 @@ class App {
     byId('resume').addEventListener('click', () => this.resume());
     byId('pause').addEventListener('click', () => this.pause());
     byId('mute').addEventListener('click', () => this.toggleMute());
-    byId('share').addEventListener('click', (event) => {
-      if (this.report) void share(this.report, event.currentTarget as HTMLElement);
-    });
+    byId('share').addEventListener('click', () => this.share());
+    byId('share-close').addEventListener('click', () => this.closeShare());
   }
 
   private toggleMute() {
@@ -312,6 +401,26 @@ class App {
   private updateMuteButton(muted: boolean) {
     byId('mute').setAttribute('aria-pressed', String(muted));
   }
+}
+
+/** Where the readouts at the top end, in pixels. */
+function topOfFreeArea(x: number) {
+  const { innerWidth: width, innerHeight: height } = window;
+  const isBelowReadouts = width < height || Math.abs(x / width - 0.5) < 0.27;
+  if (!isBelowReadouts) return height * 0.1;
+  return height < 480 ? height * 0.45 : Math.max(height * 0.35, 275);
+}
+
+/** Whether a speech bubble fits there without covering the readouts at the top. */
+function hasRoomForBubble({ x, y }: Place) {
+  const { innerWidth: width, innerHeight: height } = window;
+  return x > width * 0.12 && x < width * 0.88 && y > topOfFreeArea(x) && y < height * 0.9;
+}
+
+/** Milestones rise by a few percent of the screen, so they start further down than the readouts end. */
+function placeForMilestone(x: number, y: number): Place {
+  const { innerHeight: height } = window;
+  return { x, y: Math.max(y, topOfFreeArea(x) + height * (height < 480 ? 0.16 : 0.08)) };
 }
 
 const newSeed = () => Math.floor(Math.random() * 1_000_000);

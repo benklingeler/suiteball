@@ -1,7 +1,7 @@
 import { Group, Mesh, MeshBasicMaterial, RingGeometry } from 'three';
 import { FLOOR_ORDER } from './layers';
 
-const POOL = 5;
+const POOL = 10;
 const SECONDS = 0.45;
 
 interface Wave {

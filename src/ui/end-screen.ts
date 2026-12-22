@@ -1,5 +1,5 @@
 import { metres } from '../game/copy';
-import { euros, type Report, shareText } from '../game/report';
+import { euros, type Report } from '../game/report';
 import { byId } from './dom';
 import { readBest, saveBest } from './storage';
 
@@ -33,27 +33,4 @@ export function fillEndScreen(report: Report) {
     : previous
       ? `${size} Your record is ${euros(previous.cost)}.`
       : size;
-}
-
-export async function share(report: Report, button: HTMLElement) {
-  const text = shareText(report);
-  const isPhone = matchMedia('(pointer: coarse)').matches;
-  try {
-    if (isPhone && navigator.share) {
-      await navigator.share({ title: 'Suiteball', text, url: location.href });
-      return;
-    }
-    await navigator.clipboard.writeText(`${text} ${location.href}`);
-    flash(button, 'Copied');
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') return;
-    flash(button, 'Copying is blocked');
-  }
-}
-
-function flash(button: HTMLElement, text: string) {
-  button.textContent = text;
-  window.setTimeout(() => {
-    button.textContent = 'Share result';
-  }, 2000);
 }

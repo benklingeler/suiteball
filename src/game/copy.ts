@@ -1,5 +1,6 @@
 import { type KindId, kindOf } from './catalog';
 import type { Item } from './layout';
+import type { Boost, VisitReason } from './simulation';
 
 /** Jokes for the nth item of a kind on the ball. */
 const QUIPS: Partial<Record<KindId, Record<number, string>>> = {
@@ -8,11 +9,23 @@ const QUIPS: Partial<Record<KindId, Record<number, string>>> = {
     15: 'Your cookie banner needs its own cookie banner.',
     40: 'Legal would like a word.',
   },
-  sticky: { 10: 'That is a roadmap now.' },
+  utm: { 12: 'Every link is tracked. Nobody checks.' },
+  mug: { 1: 'Coffee! You roll faster now.' },
+  seo: { 1: 'You rank first for your own name.', 8: 'Page one. Of the invoice.' },
+  like: { 3: 'Three likes. One of them is your boss.' },
+  app: { 4: 'Four push notifications. All urgent.' },
+  abtest: { 1: 'A won. We went with B.', 5: 'Five tests, no significant result.' },
+  agent: { 1: 'The AI agent booked itself.', 5: 'Five agents, waiting for each other.' },
+  crm: { 1: 'Your first CRM. Sales will not use it.', 5: 'Five CRMs, one contact.' },
+  podcast: { 1: 'Now with 11 listeners.' },
+  ringlight: { 1: 'Smile, you are a personal brand.' },
   tag: { 12: 'Page load time: yes.', 30: 'Nobody knows what half of these tags do.' },
   calendar: { 1: 'Deadline moved by 5 seconds.', 3: 'Q4 now has 14 weeks.' },
   envelope: { 1: 'Hi {{first_name}}!', 10: 'Unsubscribe rate: impressive.' },
-  magnet: { 3: 'You attracted three leads. All of them are competitors.' },
+  magnet: {
+    1: 'Lead magnet! Everything small comes to you.',
+    3: 'You attracted three leads. All of them are competitors.',
+  },
   funnel: { 1: 'Top of the funnel.', 6: 'It is funnels all the way down.' },
   target: { 2: 'Now following people who already bought.' },
   megaphone: { 2: 'Reach is up. Nobody asked at what cost.' },
@@ -66,11 +79,51 @@ export const goalInReach = (kind: 'cmo' | 'erp') =>
     ? 'You are big enough. Hunt down the CMO!'
     : 'You are big enough. Get the ERP in the server room!';
 
-export const procurementArrives = (swallowable: boolean, cmoIsGone: boolean) => {
-  if (swallowable) return 'Procurement is coming, and you are big enough. Swallow them!';
-  return cmoIsGone
-    ? 'The CFO has noticed. Two auditors are after you!'
-    : 'Procurement is coming. Keep away from the red suit!';
+const VISITS: Record<VisitReason, string> = {
+  contracts: 'Procurement is coming. Keep away from the red suit!',
+  security: 'The CMO has called procurement for help. Mind the red suit!',
+  audit: 'The CFO has noticed. Three auditors are after you!',
+};
+
+export const procurementArrives = (swallowable: boolean, reason: VisitReason) =>
+  swallowable ? 'Procurement is coming, and you are big enough. Swallow them!' : VISITS[reason];
+
+export const BOOST_NAMES: Record<Boost, string> = { magnet: 'Lead magnet', coffee: 'Coffee' };
+
+/** A big ball adds ten tools within a second, so only some bundles get a headline. */
+export const isRemarkableBundle = (size: number) => size === 10 || size === 50 || size % 100 === 0;
+
+export const bundled = (size: number) => `Bundle of ${size}. Dash is on the house.`;
+
+/** What people say when nothing is wrong, and when the ball is big enough to swallow them. */
+const SMALL_TALK = [
+  'Quick sync?',
+  'Per my last email',
+  'Who owns this tool?',
+  'Can we A/B test that?',
+  'It works in the demo',
+  'Let us take that offline',
+  'Which dashboard is right?',
+  'We already pay for that',
+  'Is that GDPR compliant?',
+  'Make the logo bigger',
+  'We need more touchpoints',
+  'Is this the final_v7?',
+  'The pixel fires twice',
+  'I will circle back',
+];
+const PANIC = [
+  'Not my budget!',
+  'I have a hard stop!',
+  'Talk to IT!',
+  'I am out of office!',
+  'Unsubscribe!',
+  'That was a free trial!',
+];
+
+export const remark = (isScared: boolean, random: number) => {
+  const lines = isScared ? PANIC : SMALL_TALK;
+  return lines[Math.floor(random * lines.length)] ?? '';
 };
 
 export const cancelled = (count: number) =>

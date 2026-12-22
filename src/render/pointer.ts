@@ -34,17 +34,17 @@ function arrow(depth: number, grow: number) {
   }).rotateX(Math.PI / 2);
 }
 
-/** A pink arrow. One floats above the ball and shows the way, one marks the goal itself. */
+/** An arrow with an outline. Pink ones show the goal, a red one warns about procurement. */
 export class Pointer {
   readonly group = new Group();
 
   /** `rim` is how far the ink outline sits below the pink face. */
-  constructor(rim: number) {
+  constructor(rim: number, color: string = COLORS.pink) {
     const face = new Mesh(
       arrow(0.1, 0),
       new MeshStandardMaterial({
-        color: COLORS.pink,
-        emissive: COLORS.pink,
+        color,
+        emissive: color,
         emissiveIntensity: 0.4,
         roughness: 0.35,
       }),

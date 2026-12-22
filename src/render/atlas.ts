@@ -5,17 +5,21 @@ import { COLORS } from './palette';
  * All props share one material, so everything printed on them lives in one texture.
  * Unprinted surfaces point at the white corner and take their colour from the vertices.
  */
-const SIZE = 2048;
-const CELL = SIZE / 4;
-const GLOW_SIZE = SIZE / 2;
+const COLUMNS = 5;
+const ROWS = 4;
+const CELL = 512;
+const GLOW_SCALE = 0.5;
 
 type Painter = (c: CanvasRenderingContext2D, width: number, height: number) => void;
 
+/** Place and size in cells. */
 interface Print {
   column: number;
   row: number;
   columns: number;
   rows: number;
+  /** Shrinks a painting that was made for a larger place. */
+  zoom?: number;
   paint: Painter;
 }
 
@@ -49,7 +53,221 @@ const label =
     lines(c, text, width, height, size);
   };
 
+/** A link icon: two chain links that hold on to each other. */
+function chain(c: CanvasRenderingContext2D, x: number, y: number, size: number) {
+  c.save();
+  c.translate(x, y);
+  c.rotate(-Math.PI / 5);
+  c.lineWidth = size * 0.17;
+  for (const side of [-1, 1]) {
+    c.beginPath();
+    c.roundRect(side * size * 0.27 - size * 0.36, -size * 0.2, size * 0.72, size * 0.4, size * 0.2);
+    c.stroke();
+  }
+  c.restore();
+}
+
+function heart(c: CanvasRenderingContext2D, x: number, y: number, size: number) {
+  c.beginPath();
+  c.moveTo(x, y + size * 0.45);
+  c.bezierCurveTo(
+    x - size * 0.95,
+    y - size * 0.15,
+    x - size * 0.4,
+    y - size * 0.75,
+    x,
+    y - size * 0.2,
+  );
+  c.bezierCurveTo(
+    x + size * 0.4,
+    y - size * 0.75,
+    x + size * 0.95,
+    y - size * 0.15,
+    x,
+    y + size * 0.45,
+  );
+  c.fill();
+}
+
 const PRINTS = {
+  tag: {
+    column: 3,
+    row: 3,
+    columns: 0.5,
+    rows: 0.5,
+    paint: label(['</>'], 132, COLORS.paper, COLORS.tomato),
+  },
+  utm: {
+    column: 3.5,
+    row: 3,
+    columns: 0.5,
+    rows: 0.5,
+    paint: (c, width, height) => {
+      fill(c, COLORS.marigold, width, height);
+      c.strokeStyle = COLORS.ink;
+      chain(c, width / 2, height * 0.3, 118);
+      c.fillStyle = COLORS.ink;
+      c.save();
+      c.translate(0, height * 0.24);
+      lines(c, ['utm_'], width, height, 92);
+      c.restore();
+    },
+  },
+  variantA: {
+    column: 3,
+    row: 3.5,
+    columns: 0.5,
+    rows: 0.5,
+    paint: label(['A'], 230, COLORS.paper, COLORS.blue),
+  },
+  variantB: {
+    column: 3.5,
+    row: 3.5,
+    columns: 0.5,
+    rows: 0.5,
+    paint: label(['B'], 230, COLORS.ink, COLORS.marigold),
+  },
+  push: {
+    column: 4,
+    row: 0,
+    columns: 0.5,
+    rows: 1,
+    paint: (c, width, height) => {
+      fill(c, '#2f6fc4', width, height);
+      const cards = [COLORS.tomato, COLORS.marigold, COLORS.teal];
+      cards.forEach((color, index) => {
+        const y = 118 + index * 116;
+        c.fillStyle = COLORS.paper;
+        c.beginPath();
+        c.roundRect(20, y, width - 40, 98, 22);
+        c.fill();
+        c.fillStyle = color;
+        c.beginPath();
+        c.arc(68, y + 49, 28, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = COLORS.ink;
+        c.fillRect(110, y + 24, 104, 16);
+        c.fillStyle = '#9db2ad';
+        c.fillRect(110, y + 56, 76, 16);
+      });
+      c.fillStyle = COLORS.paper;
+      c.save();
+      c.translate(0, -height * 0.37);
+      lines(c, ['9:41'], width, height, 72);
+      c.restore();
+    },
+  },
+  like: {
+    column: 4.5,
+    row: 0,
+    columns: 0.5,
+    rows: 0.5,
+    paint: (c, width, height) => {
+      fill(c, COLORS.tomato, width, height);
+      c.fillStyle = COLORS.paper;
+      heart(c, width / 2, height * 0.55, 175);
+    },
+  },
+  ad: {
+    column: 4.5,
+    row: 0.5,
+    columns: 0.5,
+    rows: 0.5,
+    paint: label(['Ad'], 165, COLORS.tomato, COLORS.paper),
+  },
+  journey: {
+    column: 4,
+    row: 1,
+    columns: 1,
+    rows: 0.5,
+    paint: (c, width, height) => {
+      fill(c, '#eef4f2', width, height);
+      c.strokeStyle = COLORS.ink;
+      c.lineWidth = 9;
+      c.beginPath();
+      c.moveTo(90, height / 2);
+      c.lineTo(235, height / 2);
+      c.lineTo(400, 66);
+      c.moveTo(235, height / 2);
+      c.lineTo(400, height - 66);
+      c.stroke();
+      const step = (x: number, y: number, color: string) => {
+        c.fillStyle = color;
+        c.beginPath();
+        c.roundRect(x - 56, y - 40, 112, 80, 18);
+        c.fill();
+      };
+      step(90, height / 2, COLORS.tomato);
+      step(400, 66, COLORS.teal);
+      step(400, height - 66, COLORS.blue);
+      c.save();
+      c.translate(235, height / 2);
+      c.rotate(Math.PI / 4);
+      c.fillStyle = COLORS.marigold;
+      c.fillRect(-42, -42, 84, 84);
+      c.restore();
+      c.fillStyle = COLORS.paper;
+      heart(c, 400, 70, 48);
+      c.strokeStyle = COLORS.paper;
+      c.lineWidth = 7;
+      c.strokeRect(62, height / 2 - 20, 56, 40);
+      c.beginPath();
+      c.moveTo(62, height / 2 - 20);
+      c.lineTo(90, height / 2 + 4);
+      c.lineTo(118, height / 2 - 20);
+      c.stroke();
+    },
+  },
+  crm: {
+    column: 4,
+    row: 1.5,
+    columns: 1,
+    rows: 0.5,
+    paint: label(['CRM'], 200, COLORS.paper, COLORS.teal),
+  },
+  data: {
+    column: 4,
+    row: 2,
+    columns: 1,
+    rows: 0.5,
+    paint: (c, width, height) => {
+      fill(c, COLORS.teal, width, height);
+      c.fillStyle = COLORS.paper;
+      lines(c, ['Data'], width / 2, height, 104);
+      c.save();
+      c.translate(width / 2, 0);
+      lines(c, ['Data'], width / 2, height, 104);
+      c.restore();
+    },
+  },
+  seo: {
+    column: 4,
+    row: 2.5,
+    columns: 0.5,
+    rows: 0.5,
+    paint: label(['SEO'], 112, COLORS.ink, '#d7f0f7'),
+  },
+  ai: {
+    column: 4.5,
+    row: 2.5,
+    columns: 0.5,
+    rows: 0.5,
+    paint: label(['AI'], 190, COLORS.paper, '#7a4fd0'),
+  },
+  onAir: {
+    column: 1.5,
+    row: 3,
+    columns: 0.5,
+    rows: 0.5,
+    paint: label(['On', 'air'], 116, COLORS.paper, COLORS.tomato),
+  },
+  lamp: {
+    column: 1,
+    row: 3.5,
+    columns: 0.5,
+    rows: 0.5,
+    paint: (c, width, height) => fill(c, '#fff1cf', width, height),
+  },
   billboard: {
     column: 0,
     row: 0,
@@ -242,8 +460,9 @@ const PRINTS = {
   calendar: {
     column: 1,
     row: 3,
-    columns: 1,
-    rows: 1,
+    columns: 0.5,
+    rows: 0.5,
+    zoom: 0.5,
     paint: (c, width, height) => {
       fill(c, '#ffffff', width, height);
       c.fillStyle = COLORS.tomato;
@@ -274,13 +493,13 @@ export interface UvRect {
 }
 
 export function printRect(id: PrintId): UvRect {
-  const print = PRINTS[id];
-  const inset = 2 / SIZE;
+  const { column, row, columns, rows }: Print = PRINTS[id];
+  const inset = 2 / CELL;
   return {
-    u: print.column / 4 + inset,
-    v: 1 - (print.row + print.rows) / 4 + inset,
-    width: print.columns / 4 - inset * 2,
-    height: print.rows / 4 - inset * 2,
+    u: (column + inset) / COLUMNS,
+    v: 1 - (row + rows - inset) / ROWS,
+    width: (columns - inset * 2) / COLUMNS,
+    height: (rows - inset * 2) / ROWS,
   };
 }
 
@@ -289,15 +508,15 @@ export function printRect(id: PrintId): UvRect {
  * right corner, so the colour stays white there and only roughness and metalness change.
  */
 const FINISHES = {
-  matte: { column: 13, row: 1, roughness: 0.9, metalness: 0 },
-  satin: { column: 15, row: 1, roughness: 0.5, metalness: 0 },
-  gloss: { column: 13, row: 3, roughness: 0.16, metalness: 0 },
-  metal: { column: 15, row: 3, roughness: 0.26, metalness: 0.85 },
+  matte: { column: 17, row: 1, roughness: 0.9, metalness: 0 },
+  satin: { column: 19, row: 1, roughness: 0.5, metalness: 0 },
+  gloss: { column: 17, row: 3, roughness: 0.16, metalness: 0 },
+  metal: { column: 19, row: 3, roughness: 0.26, metalness: 0.85 },
 } as const;
 
 export type Finish = keyof typeof FINISHES;
 
-const FINISH_GRID = 16;
+const FINISH_GRID = 20;
 
 export function finishUv(finish: Finish) {
   const { column, row } = FINISHES[finish];
@@ -305,7 +524,17 @@ export function finishUv(finish: Finish) {
 }
 
 /** Prints that are screens or lit signs. */
-const SCREENS: readonly PrintId[] = ['dashboard', 'face', 'rack', 'erp', 'billboard'];
+const SCREENS: readonly PrintId[] = [
+  'dashboard',
+  'journey',
+  'push',
+  'face',
+  'rack',
+  'erp',
+  'billboard',
+  'onAir',
+  'lamp',
+];
 
 export interface Atlas {
   map: Texture;
@@ -314,23 +543,25 @@ export interface Atlas {
   glow: Texture;
 }
 
-function paintPrints(size: number, background: string, ids: readonly PrintId[]) {
+function paintPrints(scale: number, background: string, ids: readonly PrintId[]) {
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
+  canvas.width = COLUMNS * CELL * scale;
+  canvas.height = ROWS * CELL * scale;
   const c = canvas.getContext('2d');
   if (!c) throw new Error('This browser cannot draw on a canvas');
-  fill(c, background, size, size);
-  c.scale(size / SIZE, size / SIZE);
+  fill(c, background, canvas.width, canvas.height);
+  c.scale(scale, scale);
   for (const id of ids) {
-    const print = PRINTS[id];
-    const width = print.columns * CELL;
-    const height = print.rows * CELL;
+    const { column, row, columns, rows, zoom = 1, paint }: Print = PRINTS[id];
+    const width = columns * CELL;
+    const height = rows * CELL;
     c.save();
-    c.translate(print.column * CELL, print.row * CELL);
+    c.translate(column * CELL, row * CELL);
     c.beginPath();
     c.rect(0, 0, width, height);
     c.clip();
-    print.paint(c, width, height);
+    c.scale(zoom, zoom);
+    paint(c, width / zoom, height / zoom);
     c.restore();
   }
   const texture = new CanvasTexture(canvas);
@@ -360,7 +591,7 @@ function createFinishTexture() {
 }
 
 export const createAtlas = (): Atlas => ({
-  map: paintPrints(SIZE, '#ffffff', Object.keys(PRINTS) as PrintId[]),
+  map: paintPrints(1, '#ffffff', Object.keys(PRINTS) as PrintId[]),
   finish: createFinishTexture(),
-  glow: paintPrints(GLOW_SIZE, '#000000', SCREENS),
+  glow: paintPrints(GLOW_SCALE, '#000000', SCREENS),
 });

@@ -4,7 +4,8 @@ export function byId<T extends HTMLElement = HTMLElement>(id: string): T {
   return element as T;
 }
 
-export type Screen = 'loading' | 'title' | 'briefing' | 'playing' | 'paused' | 'end' | 'error';
+export type Screen =
+  'loading' | 'title' | 'briefing' | 'playing' | 'paused' | 'end' | 'share' | 'error';
 
 export function showScreen(screen: Screen) {
   document.body.dataset.screen = screen;

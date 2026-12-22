@@ -15,8 +15,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { type Area, ROOM, START, ZONES } from '../game/layout';
 import { DISPLAY_FONT } from './atlas';
 import { boards, carpet, confettiCarpet, herringbone, type Pattern, panels, tiles } from './floors';
-import { FLOOR_ORDER } from './layers';
-import { createMaterial, type Sightline } from './materials';
+import { FLOOR_ORDER, SLOGAN_LAYER } from './layers';
 import { COLORS } from './palette';
 
 /** Height of the lower wall, which casts shadows. The tall windows above it let the sun in. */
@@ -91,13 +90,7 @@ function rug(x: number, z: number) {
 }
 
 /** Text painted on a floor or wall. Returns a plane of the given height in metres. */
-function lettering(
-  text: string,
-  height: number,
-  color: string,
-  opacity: number,
-  sightline?: Sightline,
-) {
+function lettering(text: string, height: number, color: string, opacity: number) {
   const canvas = document.createElement('canvas');
   const c = canvas.getContext('2d') as CanvasRenderingContext2D;
   const size = 180;
@@ -114,10 +107,13 @@ function lettering(
   texture.anisotropy = 8;
   const mesh = new Mesh(
     new PlaneGeometry((height * canvas.width) / canvas.height, height),
-    createMaterial(
-      { map: texture, transparent: true, opacity, depthWrite: false, roughness: 0.7 },
-      { sightline },
-    ),
+    new MeshStandardMaterial({
+      map: texture,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      roughness: 0.7,
+    }),
   );
   mesh.receiveShadow = true;
   return mesh;
@@ -182,21 +178,14 @@ function merged(parts: BufferGeometry[]) {
   return geometry;
 }
 
-function wall(
-  length: number,
-  x: number,
-  z: number,
-  angle: number,
-  slogan: string,
-  sightline: Sightline,
-) {
+function wall(length: number, x: number, z: number, angle: number, slogan: string) {
   const group = new Group();
   const bays = length / BAY;
   const windows = Array.from({ length: bays }, (_, index) => (index + 0.5) * BAY - length / 2);
   const pillars = Array.from({ length: bays + 1 }, (_, index) => index * BAY - length / 2);
 
   const add = (geometry: BufferGeometry, color: string, offset = 0, roughness = 0.8) => {
-    const mesh = new Mesh(geometry, createMaterial({ color, roughness }, { sightline }));
+    const mesh = new Mesh(geometry, new MeshStandardMaterial({ color, roughness }));
     mesh.position.z = offset;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -228,16 +217,20 @@ function wall(
   for (const { bottom, top } of [WINDOW, TALL_WINDOW]) {
     const glass = new Mesh(
       new PlaneGeometry(length, top - bottom),
-      createMaterial(
-        { color: '#d8f1fa', transparent: true, opacity: 0.16, depthWrite: false, roughness: 0.05 },
-        { sightline },
-      ),
+      new MeshStandardMaterial({
+        color: '#d8f1fa',
+        transparent: true,
+        opacity: 0.16,
+        depthWrite: false,
+        roughness: 0.05,
+      }),
     );
     glass.position.set(0, (top + bottom) / 2, -0.02);
     group.add(glass);
   }
-  const text = lettering(slogan, 2.2, COLORS.ink, 1, sightline);
+  const text = lettering(slogan, 2.2, COLORS.ink, 1);
   text.position.set(0, 5.45, 0.16);
+  text.layers.set(SLOGAN_LAYER);
   group.add(text);
 
   group.position.set(x, 0, z);
@@ -245,7 +238,7 @@ function wall(
   return group;
 }
 
-export function createRoom(sightline: Sightline): Group {
+export function createRoom(): Group {
   const room = new Group();
   const whole: Area = {
     minX: -ROOM.halfX,
@@ -261,19 +254,21 @@ export function createRoom(sightline: Sightline): Group {
     zone(ZONES.servers, panels('#4c6874', '#3f5964'), '#6fe3a5'),
     zone(ZONES.expo, confettiCarpet('#4f9fd4', ['#7cc0ea', marigold, '#3b86bb', paper]), paper),
     zone(ZONES.meeting, boards('#cf9a62'), COLORS.chocolate),
-    zone({ minX: -9, maxX: 9, minZ: -19.9, maxZ: -10 }, herringbone('#eab043'), ink),
+    zone(ZONES.studio, carpet('#8d74cf', '#836ac5'), paper),
+    zone({ ...ZONES.cmo, minZ: -23.9 }, herringbone('#eab043'), ink),
 
-    floorLabel('Kitchen', 19, 9.6, 2, ink),
-    floorLabel('Server room', 18.5, -9.9, 1.6, paper),
-    floorLabel('Vendor expo', 18.5, 5.1, 1.9, paper),
-    floorLabel('Meetings', -19, -9.9, 1.6, ink),
-    floorLabel('CMO', 0, -11.2, 2.1, ink),
-    floorLabel('Marketing', -18.5, 17.8, 2, paper),
+    floorLabel('Kitchen', 24, 11.3, 2, ink),
+    floorLabel('Server room', 23, -12.1, 1.6, paper),
+    floorLabel('Vendor expo', 23, 5.9, 1.9, paper),
+    floorLabel('Meetings', -23.5, -12.1, 1.6, ink),
+    floorLabel('CMO', 0, -13.2, 2.1, ink),
+    floorLabel('Marketing', -23, 8.6, 2, paper),
+    floorLabel('Content studio', -23.5, 13.2, 1.8, paper),
 
-    wall(ROOM.halfX * 2, 0, -ROOM.halfZ, 0, 'Move fast and buy things', sightline),
-    wall(ROOM.halfX * 2, 0, ROOM.halfZ, Math.PI, 'There is a tool for that', sightline),
-    wall(ROOM.halfZ * 2, -ROOM.halfX, 0, Math.PI / 2, 'Data-adjacent since 2014', sightline),
-    wall(ROOM.halfZ * 2, ROOM.halfX, 0, -Math.PI / 2, 'Synergy lives here', sightline),
+    wall(ROOM.halfX * 2, 0, -ROOM.halfZ, 0, 'Move fast and buy things'),
+    wall(ROOM.halfX * 2, 0, ROOM.halfZ, Math.PI, 'There is a tool for that'),
+    wall(ROOM.halfZ * 2, -ROOM.halfX, 0, Math.PI / 2, 'Data-adjacent since 2014'),
+    wall(ROOM.halfZ * 2, ROOM.halfX, 0, -Math.PI / 2, 'Synergy lives here'),
   );
   return room;
 }

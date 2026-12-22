@@ -41,9 +41,8 @@ describe('surfaces', () => {
 
   it('do not flicker in the room', async () => {
     const { createRoom } = await import('../src/render/room');
-    const { createSightline } = await import('../src/render/materials');
     const scan = new SurfaceScan();
-    scan.addObject(createRoom(createSightline()));
+    scan.addObject(createRoom());
     expect(scan.conflicts(OFFICE_GAP)).toEqual([]);
   });
 
@@ -58,9 +57,8 @@ describe('surfaces', () => {
 
   it.each([1, 2, 3])('do not flicker between things in the furnished office %i', async (seed) => {
     const { createRoom } = await import('../src/render/room');
-    const { createSightline } = await import('../src/render/materials');
     const scan = new SurfaceScan();
-    scan.addObject(createRoom(createSightline()));
+    scan.addObject(createRoom());
     const props = new Map(KIND_IDS.map((kind) => [kind, buildProp(kind)]));
     for (const { id, kind, x, y, z, yaw } of new Game(seed).items) {
       const turn = new Quaternion().setFromEuler(new Euler(0, yaw, 0));

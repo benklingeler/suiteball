@@ -104,17 +104,19 @@ export class SurfaceScan {
   conflicts(gap: number, apart = false): string[] {
     const found = new Set<string>();
     for (const [normal, list] of this.planes) {
-      list.sort((a, b) => a.offset - b.offset);
+      // Sorted along one direction, so each surface only meets the ones right next to it.
+      list.sort((a, b) => a.minU - b.minU);
       for (let i = 0; i < list.length; i++) {
         const first = list[i] as Triangle;
         for (let j = i + 1; j < list.length; j++) {
           const second = list[j] as Triangle;
-          if (second.offset - first.offset >= gap) break;
-          if (first.look === second.look || (apart && first.owner === second.owner)) continue;
-          if (first.minU >= second.maxU || second.minU >= first.maxU) continue;
+          if (second.minU >= first.maxU) break;
+          const distanceApart = Math.abs(second.offset - first.offset);
+          if (distanceApart >= gap) continue;
           if (first.minV >= second.maxV || second.minV >= first.maxV) continue;
+          if (first.look === second.look || (apart && first.owner === second.owner)) continue;
           if (sharedArea(first.points, second.points) < SMALLEST_AREA) continue;
-          const distance = (second.offset - first.offset).toFixed(4);
+          const distance = distanceApart.toFixed(4);
           found.add(
             `${first.look} | ${second.look} facing ${normal} gap ${distance} at ${first.centre}`,
           );

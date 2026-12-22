@@ -52,7 +52,7 @@ export function createReport(round: Round): Report {
 }
 
 function judge(won: boolean, hasErp: boolean, tools: number) {
-  if (hasErp) {
+  if (won && hasErp) {
     return {
       verdict: 'Total stack overload',
       comment: 'You swallowed the CMO and the ERP. The company now runs on you.',

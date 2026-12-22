@@ -14,6 +14,7 @@ import { KIND_IDS, type KindId, kindOf } from '../game/catalog';
 import type { Item } from '../game/layout';
 import { MOST_VISITORS } from '../game/simulation';
 import { ContactShadows } from './contact-shadows';
+import { hidesBall } from './line-of-sight';
 import { buildProp } from './props';
 
 /** For the people who walk in during a round. */
@@ -27,7 +28,10 @@ const LARGEST_ZOOM = 2.6;
 const POP_SECONDS = 0.34;
 const HOP_SECONDS = 0.5;
 const HOP_SPREAD = 0.035;
+const HOP_HEIGHT = 0.45;
 const PANIC_SPEED = 2.3;
+/** How fast things in front of the ball turn into ghosts and back, per second. */
+const GHOST_SPEED = 9;
 const ON_BALL_GAIT = { stride: 0.75, arms: 1 } as const;
 
 interface Attachment {
@@ -41,6 +45,8 @@ interface Attachment {
 
 interface Layer {
   loose: InstancedMesh;
+  /** Loose items that are see-through at the moment. */
+  faded: InstancedMesh;
   attached: InstancedMesh;
   looseItems: Item[];
   attachments: Attachment[];
@@ -48,11 +54,17 @@ interface Layer {
   attachedDirty: boolean;
 }
 
+interface Hop {
+  /** Seconds since the jump started. Negative while it waits for its turn. */
+  age: number;
+  height: number;
+}
+
 export interface ItemMaterials {
-  loose: Material;
-  attached: Material;
+  solid: Material;
+  faded: Material;
   walking: Material;
-  walkingAttached: Material;
+  walkingFaded: Material;
   /** For the shadows of walking people. */
   walkingDepth: Material;
 }
@@ -80,7 +92,7 @@ function geometryOf(kind: KindId) {
 
 const isPerson = (kind: KindId) => kindOf(kind).person ?? false;
 
-/** Draws every item with two instanced meshes per kind: one on the floor, one on the ball. */
+/** Draws items with instanced meshes per kind: on the floor, see-through on the floor, on the ball. */
 export class ItemsView {
   readonly world = new Group();
   /** Child of the rolling ball. */
@@ -88,10 +100,11 @@ export class ItemsView {
   private readonly shadows: ContactShadows;
   private readonly layers = new Map<KindId, Layer>();
   private readonly shaking = new Map<number, number>();
-  /** Seconds since each item started to hop. Negative while it waits for its turn. */
-  private readonly hopping = new Map<number, number>();
+  private readonly hopping = new Map<number, Hop>();
   /** How far people have raised their arms, 0 to 1. */
   private readonly panic = new Map<number, number>();
+  /** How see-through things in front of the ball are, 0 to 1. */
+  private readonly ghosts = new Map<number, number>();
   private radius = 0;
   private time = 0;
 
@@ -106,17 +119,24 @@ export class ItemsView {
       const looseItems = items.filter((item) => item.kind === kind);
       const capacity = looseItems.length + SPARE_SLOTS;
       const walks = isPerson(kind);
-      const loose = createMesh(kind, walks ? materials.walking : materials.loose, capacity);
-      const attached = createMesh(
+      const solid = walks ? materials.walking : materials.solid;
+      const loose = createMesh(kind, solid, capacity);
+      const attached = createMesh(kind, solid, capacity);
+      const faded = createMesh(
         kind,
-        walks ? materials.walkingAttached : materials.attached,
+        walks ? materials.walkingFaded : materials.faded,
         capacity,
+        true,
       );
-      if (walks) loose.customDepthMaterial = attached.customDepthMaterial = materials.walkingDepth;
-      this.world.add(loose);
+      if (walks) {
+        for (const mesh of [loose, faded, attached])
+          mesh.customDepthMaterial = materials.walkingDepth;
+      }
+      this.world.add(loose, faded);
       this.onBall.add(attached);
       this.layers.set(kind, {
         loose,
+        faded,
         attached,
         looseItems,
         attachments: [],
@@ -127,13 +147,13 @@ export class ItemsView {
   }
 
   dispose() {
-    for (const [kind, { loose, attached }] of this.layers) {
+    for (const [kind, { loose, faded, attached }] of this.layers) {
+      faded.geometry.dispose();
       if (isPerson(kind)) {
         loose.geometry.dispose();
         attached.geometry.dispose();
       }
-      loose.dispose();
-      attached.dispose();
+      for (const mesh of [loose, faded, attached]) mesh.dispose();
     }
     this.shadows.dispose();
     this.world.removeFromParent();
@@ -143,8 +163,8 @@ export class ItemsView {
   /** Makes every mesh draw something in the next frame, so its shaders are ready early. */
   warmUp() {
     for (const layer of this.layers.values()) {
-      layer.loose.count = Math.max(layer.loose.count, 1);
-      layer.attached.count = Math.max(layer.attached.count, 1);
+      for (const mesh of [layer.loose, layer.faded, layer.attached])
+        mesh.count = Math.max(mesh.count, 1);
       layer.looseDirty = layer.attachedDirty = true;
     }
   }
@@ -159,6 +179,7 @@ export class ItemsView {
   attach(item: Item, direction: Vector3, ballTurn: Quaternion, animate = true) {
     const layer = this.layerOf(item);
     layer.looseItems = layer.looseItems.filter((other) => other !== item);
+    this.ghosts.delete(item.id);
     inverse.copy(ballTurn).invert();
     const { height, shape } = kindOf(item.kind);
     layer.attachments.push({
@@ -191,7 +212,42 @@ export class ItemsView {
   hop(kind: KindId, x: number, z: number) {
     if (this.calm) return;
     for (const item of this.layers.get(kind)?.looseItems ?? []) {
-      this.hopping.set(item.id, -Math.hypot(item.x - x, item.z - z) * HOP_SPREAD);
+      const age = -Math.hypot(item.x - x, item.z - z) * HOP_SPREAD;
+      this.hopping.set(item.id, { age, height: HOP_HEIGHT });
+    }
+  }
+
+  /** A shock runs through the floor and lifts everything around, the nearest first and highest. */
+  ripple(x: number, z: number, reach: number, height: number) {
+    if (this.calm) return;
+    const loose = [...this.layers.values()].flatMap(({ looseItems }) => looseItems);
+    // A desk and what stands on it stay put, because they would jump through each other.
+    const carriers = new Set(loose.map(({ support }) => support));
+    for (const item of loose) {
+      const distance = Math.hypot(item.x - x, item.z - z);
+      if (distance > reach || item.state !== 'resting' || this.hopping.has(item.id)) continue;
+      if (item.support === null && !carriers.has(item.id)) {
+        this.hopping.set(item.id, {
+          age: -distance * HOP_SPREAD,
+          height: height * (1 - distance / reach),
+        });
+      }
+    }
+  }
+
+  /** Lets things between the camera and the ball fade, so nothing hides the player. */
+  revealBall(camera: Vector3, ball: Vector3, radius: number, dt: number) {
+    const step = this.calm ? 1 : dt * GHOST_SPEED;
+    for (const layer of this.layers.values()) {
+      for (const item of layer.looseItems) {
+        const wanted = hidesBall(item, camera, ball, radius) ? 1 : 0;
+        const before = this.ghosts.get(item.id) ?? 0;
+        if (wanted === before) continue;
+        const now = wanted > before ? Math.min(before + step, 1) : Math.max(before - step, 0);
+        if (now === 0) this.ghosts.delete(item.id);
+        else this.ghosts.set(item.id, now);
+        layer.looseDirty = true;
+      }
     }
   }
 
@@ -203,9 +259,9 @@ export class ItemsView {
       if (left <= 0) this.shaking.delete(id);
       else this.shaking.set(id, left - dt);
     }
-    for (const [id, age] of this.hopping) {
-      if (age > HOP_SECONDS) this.hopping.delete(id);
-      else this.hopping.set(id, age + dt);
+    for (const [id, hop] of this.hopping) {
+      if (hop.age > HOP_SECONDS) this.hopping.delete(id);
+      else hop.age += dt;
     }
 
     this.shadows.begin();
@@ -213,10 +269,10 @@ export class ItemsView {
     for (const [kind, layer] of this.layers) {
       const person = isPerson(kind);
       const moving =
-        person ||
         kind === 'calendar' ||
         layer.looseItems.some(
-          ({ id, state }) => state === 'flying' || this.shaking.has(id) || this.hopping.has(id),
+          ({ id, state, home }) =>
+            home !== null || state === 'flying' || this.shaking.has(id) || this.hopping.has(id),
         );
       if (layer.looseDirty || moving) this.placeLoose(layer, person, dt);
       layer.looseDirty = moving;
@@ -238,12 +294,18 @@ export class ItemsView {
   }
 
   private hopHeight(id: number) {
-    const age = this.hopping.get(id) ?? 0;
-    return age <= 0 ? 0 : Math.sin(Math.min(age / HOP_SECONDS, 1) * Math.PI) * 0.45;
+    const hop = this.hopping.get(id);
+    if (!hop || hop.age <= 0) return 0;
+    return Math.sin(Math.min(hop.age / HOP_SECONDS, 1) * Math.PI) * hop.height;
   }
 
-  private placeLoose({ loose, looseItems }: Layer, person: boolean, dt: number) {
-    looseItems.forEach((item, index) => {
+  private placeLoose({ loose, faded, looseItems }: Layer, person: boolean, dt: number) {
+    loose.count = faded.count = 0;
+    for (const item of looseItems) {
+      const ghost = this.ghosts.get(item.id) ?? 0;
+      const mesh = ghost > 0 ? faded : loose;
+      const index = mesh.count++;
+      if (ghost > 0) ghostOf(faded).setX(index, ghost).needsUpdate = true;
       const speed = person && item.state === 'resting' ? Math.hypot(item.vx, item.vz) : 0;
       const phase = this.time * (4 + speed * 3.4) + item.id;
       const shake = this.shaking.get(item.id) ?? 0;
@@ -263,11 +325,10 @@ export class ItemsView {
       }
       const stretch = 1 + hop * 0.35;
       scale.set(1 / Math.sqrt(stretch), stretch, 1 / Math.sqrt(stretch));
-      loose.setMatrixAt(index, matrix.compose(position, rotation.setFromEuler(euler), scale));
-      if (person) this.setGait(loose, index, phase, Math.min(speed * 0.4, 0.95), item, speed, dt);
-    });
-    loose.count = looseItems.length;
-    loose.instanceMatrix.needsUpdate = true;
+      mesh.setMatrixAt(index, matrix.compose(position, rotation.setFromEuler(euler), scale));
+      if (person) this.setGait(mesh, index, phase, Math.min(speed * 0.4, 0.95), item, speed, dt);
+    }
+    loose.instanceMatrix.needsUpdate = faded.instanceMatrix.needsUpdate = true;
   }
 
   private setGait(
@@ -314,13 +375,18 @@ export class ItemsView {
 const gaitOf = (mesh: InstancedMesh) =>
   mesh.geometry.getAttribute('gait') as InstancedBufferAttribute;
 
-function createMesh(kind: KindId, material: Material, capacity: number) {
+const ghostOf = (mesh: InstancedMesh) =>
+  mesh.geometry.getAttribute('ghost') as InstancedBufferAttribute;
+
+const perInstance = (capacity: number, size: number) =>
+  new InstancedBufferAttribute(new Float32Array(capacity * size), size).setUsage(DynamicDrawUsage);
+
+function createMesh(kind: KindId, material: Material, capacity: number, fades = false) {
   let geometry = geometryOf(kind);
-  if (isPerson(kind)) {
-    geometry = geometry.clone();
-    const gait = new InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
-    geometry.setAttribute('gait', gait.setUsage(DynamicDrawUsage));
-  }
+  const walks = isPerson(kind);
+  if (walks || fades) geometry = geometry.clone();
+  if (walks) geometry.setAttribute('gait', perInstance(capacity, 3));
+  if (fades) geometry.setAttribute('ghost', perInstance(capacity, 1));
   const mesh = new InstancedMesh(geometry, material, capacity);
   mesh.instanceMatrix.setUsage(DynamicDrawUsage);
   mesh.count = 0;

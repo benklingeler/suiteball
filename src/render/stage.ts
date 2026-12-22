@@ -11,14 +11,15 @@ import {
 } from 'three';
 import { type KindId, kindOf } from '../game/catalog';
 import { type Item, ROOM } from '../game/layout';
-import type { Game } from '../game/simulation';
+import type { Boost, Game } from '../game/simulation';
 import { createAtlas } from './atlas';
 import { Ball } from './ball';
 import { City, HAZE } from './city';
 import { type ItemMaterials, ItemsView } from './items-view';
+import { SLOGAN_LAYER } from './layers';
 import { addReflections, placeSun } from './lighting';
-import { createPropMaterial, createSightline, createWalkingDepthMaterial } from './materials';
-import { COLORS } from './palette';
+import { createPropMaterial, createWalkingDepthMaterial } from './materials';
+import { COLORS, CRUMBS } from './palette';
 import { createConfetti, createDust } from './particles';
 import { Pointer } from './pointer';
 import { createRoom, ROOM_HEIGHT } from './room';
@@ -49,6 +50,15 @@ const DUST_SECONDS = 0.07;
 const WARNING_SECONDS = 0.8;
 /** Items at least this high, compared to the ball, count as a big catch. */
 const BIG_CATCH = 0.8;
+/** Seconds between two rings that run towards the ball while the magnet pulls. */
+const PULL_SECONDS = 0.22;
+const STEAM = ['#ffffff', '#f3ede6'];
+const STEAM_SECONDS = 0.3;
+const STEAM_DISTANCE = 16;
+/** Procurement further away than this is not worth an arrow. */
+const CHASE_DISTANCE = 13;
+/** The finished ball in the picture for sharing, in shares of the height of the picture. */
+const PORTRAIT = { diameter: 0.25, right: 0.05, below: 0.205, distance: 8.5 };
 /** Matches the media query that puts the invoice on the right. */
 const wideScreen = matchMedia('(min-width: 1000px) and (min-aspect-ratio: 4/3)');
 
@@ -62,11 +72,11 @@ export class Stage {
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(50, 1, NEAR, 320);
   private readonly sun = new DirectionalLight('#ffedc9', 2.9);
-  private readonly sightline = createSightline();
   private readonly ball: Ball;
   private readonly pointer = new Pointer(0.08);
   /** Upright, so its outline is in the middle and the pink face stands out on both sides. */
   private readonly marker = new Pointer(0.04);
+  private readonly warning = new Pointer(0.08, COLORS.tomato);
   private readonly city = new City();
   private readonly confetti = createConfetti();
   private readonly dust = createDust();
@@ -91,6 +101,8 @@ export class Stage {
   private time = 0;
   private dustTimer = 0;
   private warningTimer = 0;
+  private pullTimer = 0;
+  private steamTimer = 0;
   private judgedFrames = 0;
   private judgedSeconds = 0;
   private quality = 1;
@@ -111,16 +123,16 @@ export class Stage {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
     this.renderer.toneMapping = NeutralToneMapping;
+    this.camera.layers.enable(SLOGAN_LAYER);
     this.scene.fog = new Fog(HAZE, 45, 260);
     addReflections(this.renderer, this.scene, 0.36);
 
     const atlas = createAtlas();
-    const { sightline } = this;
     this.materials = {
-      loose: createPropMaterial(atlas, { sightline }),
-      attached: createPropMaterial(atlas, {}),
-      walking: createPropMaterial(atlas, { sightline, walking: true }),
-      walkingAttached: createPropMaterial(atlas, { walking: true }),
+      solid: createPropMaterial(atlas, {}),
+      faded: createPropMaterial(atlas, { ghosting: true }),
+      walking: createPropMaterial(atlas, { walking: true }),
+      walkingFaded: createPropMaterial(atlas, { ghosting: true, walking: true }),
       walkingDepth: createWalkingDepthMaterial(),
     };
     this.ball = new Ball(calm);
@@ -132,10 +144,11 @@ export class Stage {
       this.sun,
       this.sun.target,
       this.city.group,
-      createRoom(this.sightline),
+      createRoom(),
       this.ball.group,
       this.pointer.group,
       this.marker.group,
+      this.warning.group,
       this.shockwaves.group,
       this.dust.mesh,
       this.confetti.mesh,
@@ -153,8 +166,7 @@ export class Stage {
     this.lastBall.set(game.ball.x, 0, game.ball.z);
     this.cameraBall.copy(this.lastBall);
     this.lookAhead.set(0, 0, 0);
-    this.pointer.hide();
-    this.marker.hide();
+    this.hideArrows();
     this.shown = null;
     this.takeOff();
     this.camera.clearViewOffset();
@@ -169,10 +181,16 @@ export class Stage {
     this.shockwaves.add(0, 0, 0.01, 0.01, COLORS.paper);
     this.pointer.show(0, -60, 0, 0, 1);
     this.marker.hover(0, -60, 0, 0, 1);
+    this.warning.show(0, -60, 0, 0, 1);
     this.items?.warmUp();
     this.renderer.render(this.scene, this.camera);
+    this.hideArrows();
+  }
+
+  private hideArrows() {
     this.pointer.hide();
     this.marker.hide();
+    this.warning.hide();
   }
 
   /** Flies to an item, or back to the ball. */
@@ -215,7 +233,7 @@ export class Stage {
   }
 
   absorb(item: Item) {
-    const { height } = kindOf(item.kind);
+    const { height, category } = kindOf(item.kind);
     direction.set(
       item.x - this.lastBall.x,
       item.y + height / 2 - this.radius,
@@ -225,16 +243,16 @@ export class Stage {
     this.items?.attach(item, direction, this.ball.turn);
     this.ball.swell(0.045 + height * 0.02);
     const size = Math.min(height / this.radius, 2);
-    if (size < 0.5) return;
     target.set(item.x, item.y + height / 2, item.z);
     this.confetti.burst(
       target,
-      Math.round(5 + size * 8),
+      Math.round(3 + size * 10),
       1.5 + this.radius * 2,
-      0.05 + this.radius * 0.07,
-      PARTY,
+      0.045 + this.radius * 0.06,
+      CRUMBS[category],
     );
     if (size < BIG_CATCH) return;
+    this.items?.ripple(item.x, item.z, 1.5 + this.radius * 3, 0.1 + this.radius * 0.14);
     this.shockwaves.add(item.x, item.z, this.radius * 0.6, this.radius * 2.6, COLORS.paper);
     this.dust.burst(target.setY(0.1), 8, 2 + this.radius * 2, 0.12 + this.radius * 0.16, DUST);
   }
@@ -243,7 +261,36 @@ export class Stage {
     target.set(this.lastBall.x, this.radius, this.lastBall.z);
     this.confetti.burst(target, 200, 6 + this.radius * 3, 0.1 + this.radius * 0.1, PARTY);
     this.shockwaves.add(target.x, target.z, this.radius, this.radius * 7, COLORS.pink);
+    this.items?.ripple(target.x, target.z, this.radius * 9, 0.9);
     this.shake = 0.5;
+  }
+
+  /** The ball has grown by another metre, and the whole neighbourhood feels it. */
+  milestone() {
+    const { x, z } = this.lastBall;
+    target.set(x, this.radius * 1.6, z);
+    this.confetti.burst(target, 36, 3 + this.radius * 2.4, 0.07 + this.radius * 0.07, PARTY);
+    this.shockwaves.add(x, z, this.radius, this.radius * 5, COLORS.marigold);
+    this.items?.ripple(x, z, 3 + this.radius * 6, 0.2 + this.radius * 0.2);
+    this.ball.swell(0.13);
+    this.shake = Math.max(this.shake, 0.25);
+  }
+
+  boost(boost: Boost) {
+    const { x, z } = this.lastBall;
+    if (boost === 'magnet') {
+      this.pullTimer = 0;
+      return;
+    }
+    target.set(x, this.radius * 1.8, z);
+    this.dust.burst(target, 12, 1.5 + this.radius * 1.6, 0.1 + this.radius * 0.14, STEAM);
+    this.shockwaves.add(x, z, this.radius * 0.7, this.radius * 3, COLORS.wood);
+  }
+
+  bundle() {
+    const { x, z } = this.lastBall;
+    this.shockwaves.add(x, z, this.radius * 0.8, this.radius * 3.6, COLORS.marigold);
+    this.ball.swell(0.1);
   }
 
   cancel(items: readonly Item[]) {
@@ -274,6 +321,7 @@ export class Stage {
     this.shockwaves.add(x, z, this.radius * 0.7, this.radius * 2.8, COLORS.paper);
     target.set(x, 0.1, z);
     this.dust.burst(target, 16, 2 + this.radius * 2.4, 0.12 + this.radius * 0.22, DUST);
+    this.items?.ripple(x, z, 1.2 + this.radius * 2.6, 0.08 + this.radius * 0.1);
   }
 
   /** Shows which things have just become small enough. */
@@ -287,12 +335,63 @@ export class Stage {
 
   /** Where something in the office is on the screen, in CSS pixels, or null behind the camera. */
   locate(item: Item) {
-    wanted.set(item.x, item.y + kindOf(item.kind).height, item.z).project(this.camera);
-    if (wanted.z > 1) return null;
+    return this.project(wanted.set(item.x, item.y + kindOf(item.kind).height, item.z));
+  }
+
+  /** The ball on the screen, in CSS pixels. */
+  locateBall() {
+    const { position } = this.ball.group;
+    const place = this.project(wanted.copy(position)) ?? { x: 0, y: 0 };
+    const away = this.camera.position.distanceTo(position);
+    const halfAngle = Math.tan((this.camera.fov * Math.PI) / 360);
+    return { ...place, radius: ((this.radius / away / halfAngle) * window.innerHeight) / 2 };
+  }
+
+  private project(point: Vector3) {
+    point.project(this.camera);
+    if (point.z > 1) return null;
     return {
-      x: ((wanted.x + 1) / 2) * window.innerWidth,
-      y: ((1 - wanted.y) / 2) * window.innerHeight,
+      x: ((point.x + 1) / 2) * window.innerWidth,
+      y: ((1 - point.y) / 2) * window.innerHeight,
     };
+  }
+
+  /**
+   * Draws the finished ball for the picture to share. The canvas only holds it until the next
+   * frame, so it has to be copied right away.
+   */
+  portrait(width: number, height: number): HTMLCanvasElement {
+    const { position } = this.ball.group;
+    const { x, z } = position;
+    const heading = Math.hypot(x, z) < 3 ? 0.5 : Math.atan2(-x, -z);
+    const distance = this.radius * PORTRAIT.distance;
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(width, height, false);
+    this.camera.position.set(
+      clamp(x + Math.sin(heading) * distance, ROOM.halfX - BACKROOM),
+      Math.min(this.radius * 4.4, ROOM_HEIGHT - HEADROOM),
+      clamp(z + Math.cos(heading) * distance, ROOM.halfZ - BACKROOM),
+    );
+    this.camera.lookAt(position);
+    // Walls can keep the camera closer than planned, so its angle decides the size of the ball.
+    const away = this.camera.position.distanceTo(position);
+    this.camera.fov = (Math.atan(this.radius / away / PORTRAIT.diameter) * 360) / Math.PI;
+    this.camera.aspect = width / height;
+    const { right, below } = PORTRAIT;
+    this.camera.setViewOffset(width, height, -width * right, height * below, width, height);
+    this.camera.layers.disable(SLOGAN_LAYER);
+    this.items?.revealBall(this.camera.position, position, this.radius, 1);
+    this.items?.update(this.radius, position, 0);
+    this.renderer.render(this.scene, this.camera);
+    this.camera.layers.enable(SLOGAN_LAYER);
+
+    const copy = document.createElement('canvas');
+    copy.width = width;
+    copy.height = height;
+    copy.getContext('2d')?.drawImage(this.renderer.domElement, 0, 0);
+    this.camera.clearViewOffset();
+    this.resize();
+    return copy;
   }
 
   /** Whether an item is large enough next to the ball to deserve attention. */
@@ -342,10 +441,35 @@ export class Stage {
     if (!game.ended) {
       this.raiseDust(game, dt);
       this.warnAboutProcurement(game, dt);
+      this.showPull(game, dt);
     }
+    this.raiseSteam(game, dt);
     this.follow(game, dt);
     this.pointAtGoal(game);
+    this.pointAtChaser(game);
     this.finish(dt);
+  }
+
+  /** Rings run towards the ball for as long as the magnet pulls. */
+  private showPull(game: Game, dt: number) {
+    this.pullTimer -= dt;
+    if (game.boosts.magnet === 0 || this.pullTimer > 0) return;
+    this.pullTimer = this.calm ? PULL_SECONDS * 3 : PULL_SECONDS;
+    const { x, z } = this.lastBall;
+    this.shockwaves.add(x, z, this.radius + 2.4, this.radius * 0.8, COLORS.tomato);
+  }
+
+  /** The coffee machines are always on. */
+  private raiseSteam(game: Game, dt: number) {
+    this.steamTimer -= dt;
+    if (this.calm || this.steamTimer > 0) return;
+    this.steamTimer = STEAM_SECONDS;
+    for (const item of game.items) {
+      if (item.kind !== 'coffee' || item.state !== 'resting') continue;
+      if (Math.hypot(item.x - this.lastBall.x, item.z - this.lastBall.z) > STEAM_DISTANCE) continue;
+      target.set(item.x, item.y + kindOf(item.kind).height, item.z);
+      this.dust.burst(target, 1, 0.5, 0.13, STEAM);
+    }
   }
 
   private raiseDust(game: Game, dt: number) {
@@ -484,6 +608,28 @@ export class Stage {
     this.pointer.show(wanted.x, this.radius * 2.6, wanted.z, yaw, this.radius * 0.75);
   }
 
+  /** A red arrow on the floor next to the ball shows where procurement comes from. */
+  private pointAtChaser(game: Game) {
+    this.warning.hide();
+    if (game.ended) return;
+    let nearest = CHASE_DISTANCE;
+    for (const item of game.items) {
+      if (item.kind !== 'procurement' || item.state !== 'resting' || game.canSwallow(item))
+        continue;
+      const dx = item.x - this.lastBall.x;
+      const dz = item.z - this.lastBall.z;
+      const distance = Math.hypot(dx, dz);
+      if (distance > nearest) continue;
+      nearest = distance;
+      direction.set(dx / distance, 0, dz / distance);
+    }
+    if (nearest === CHASE_DISTANCE) return;
+    const nudge = this.calm ? 0 : Math.sin(this.time * 9) * 0.08;
+    wanted.copy(this.lastBall).addScaledVector(direction, this.radius * (1.75 + nudge) + 0.15);
+    const yaw = Math.atan2(direction.x, direction.z);
+    this.warning.show(wanted.x, 0.2, wanted.z, yaw, 0.3 + this.radius * 0.5);
+  }
+
   private finish(dt: number) {
     this.items?.update(this.radius, this.lastBall, dt);
     this.confetti.update(dt);
@@ -491,11 +637,9 @@ export class Stage {
     this.shockwaves.update(dt);
     if (!this.calm) this.city.update(dt);
 
-    this.camera.updateMatrixWorld();
-    this.sightline.ball.value
-      .copy(this.ball.group.position)
-      .applyMatrix4(this.camera.matrixWorldInverse);
-    this.sightline.radius.value = this.radius;
+    // The camera also looks at the CMO before the first round, and then nothing hides the ball.
+    if (!this.shown)
+      this.items?.revealBall(this.camera.position, this.ball.group.position, this.radius, dt);
     // Before drawing, because a new resolution clears the picture.
     this.adaptQuality(dt);
     this.renderer.render(this.scene, this.camera);
