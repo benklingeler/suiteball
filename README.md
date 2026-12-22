@@ -26,13 +26,14 @@
 
 The quarter ends in 150 seconds. You start with 0.56 m, and the CMO needs 4.50 m.
 
-- **Start small.** Cookies, tags and sticky notes first, then newsletter tools, chatbots, desks and data silos. The office holds 675 things, and each one goes on the invoice.
+- **Start small.** Cookies, tags and UTM links first, then newsletter tools, chatbots, desks and data silos. The office holds 836 things, and each one goes on the invoice.
 - **Dash into furniture.** It shakes loose what stands on it.
-- **Look for calendars.** A deadline extension adds 5 seconds.
+- **Keep buying.** After every ten tools in a row the dash is ready again.
+- **Look for the good stuff.** A lead magnet pulls small things towards you, coffee makes you faster, and a deadline extension adds 5 seconds.
 - **Stay away from procurement.** The people in the red suits cancel your contracts, and you shrink. At 4.80 m you can swallow them as well.
 - **Chase the CMO.** They run. Afterwards the auditors arrive, and an ERP from 1997 is still waiting in the server room.
 
-Your score is the amount due every year.
+Your score is the amount due every year. At the end you can share the invoice as a picture, with your ball on it.
 
 ## Controls
 
