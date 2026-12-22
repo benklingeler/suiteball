@@ -4,8 +4,11 @@ import type { Item } from '../game/layout';
 import { shortEuros } from '../game/report';
 import { DASH_COOLDOWN, type Game, START_RADIUS } from '../game/simulation';
 import { byId } from './dom';
+import { pulse } from './motion';
 
 const URGENT_SECONDS = 15;
+/** Growth of the ball that is worth a pulse of the size readout. */
+const NOTABLE_GROWTH = 1.02;
 const FEED_LENGTH = 3;
 const FEED_SECONDS = 2.6;
 
@@ -29,23 +32,42 @@ export class Hud {
   private messagePriority: Priority = 0;
   private messageUntil = 0;
   private feedUntil = 0;
+  private shownCost = 0;
+  private lastRadius = START_RADIUS;
+  private dashWasReady = true;
 
   reset() {
     this.message.classList.remove('visible');
     this.message.textContent = '';
     this.feed.replaceChildren();
     this.messageUntil = 0;
+    this.shownCost = 0;
+    this.lastRadius = START_RADIUS;
+  }
+
+  /** Called every second when the time is nearly over. */
+  tick() {
+    pulse(this.time, 1.3, 420);
   }
 
   update(game: Game, now: number) {
     setText(this.size, metres(game.radius));
+    if (game.radius > this.lastRadius * NOTABLE_GROWTH) pulse(this.size);
+    if (game.radius > this.lastRadius * NOTABLE_GROWTH || game.radius < this.lastRadius)
+      this.lastRadius = game.radius;
     const { need, name } = nextGoal(game);
     const share = Math.min((game.radius - START_RADIUS) / (need - START_RADIUS), 1);
     this.progress.style.transform = `scaleX(${share.toFixed(3)})`;
-    setText(this.goal, share < 1 ? `${name} at ${metres(need)}` : `Get the ${name}!`);
+    if (game.has('erp')) setText(this.goal, 'Nothing left to buy');
+    else setText(this.goal, share < 1 ? `${name} at ${metres(need)}` : `Get the ${name}!`);
     setText(this.time, clockText(game.timeLeft));
     this.clock.classList.toggle('urgent', game.timeLeft <= URGENT_SECONDS);
-    setText(this.cost, shortEuros(game.cost));
+    const missing = game.cost - this.shownCost;
+    this.shownCost = Math.abs(missing) < 20 ? game.cost : this.shownCost + missing * 0.16;
+    setText(this.cost, shortEuros(this.shownCost));
+    const dashIsReady = game.dashCooldown === 0;
+    if (dashIsReady && !this.dashWasReady) pulse(this.dash, 1.12, 260);
+    this.dashWasReady = dashIsReady;
     this.dash.style.setProperty('--ready', (1 - game.dashCooldown / DASH_COOLDOWN).toFixed(2));
     if (this.messageUntil && now > this.messageUntil) {
       this.message.classList.remove('visible');

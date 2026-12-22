@@ -12,7 +12,7 @@ import {
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { KindId } from '../game/catalog';
-import { BLANK_UV, type PrintId, printRect } from './atlas';
+import { type Finish, finishUv, type PrintId, printRect } from './atlas';
 import { COLORS } from './palette';
 
 type Vec3 = [number, number, number];
@@ -21,9 +21,20 @@ interface Pose {
   at?: Vec3;
   turn?: Vec3;
   scale?: Vec3;
+  finish?: Finish;
 }
 
-function finish(source: BufferGeometry, color: string, pose: Pose, print?: PrintId) {
+/** Materials that always reflect light in the same way. Everything else is satin. */
+const COLOR_FINISHES: Partial<Record<string, Finish>> = {
+  [COLORS.steel]: 'metal',
+  [COLORS.glass]: 'gloss',
+  [COLORS.cookie]: 'matte',
+  [COLORS.chocolate]: 'matte',
+  [COLORS.skin]: 'matte',
+  [COLORS.skinDark]: 'matte',
+};
+
+function shape(source: BufferGeometry, color: string, pose: Pose, print?: PrintId) {
   const geometry = source.index ? source.toNonIndexed() : source;
   if (pose.scale) geometry.scale(...pose.scale);
   if (pose.turn) geometry.rotateX(pose.turn[0]).rotateY(pose.turn[1]).rotateZ(pose.turn[2]);
@@ -37,18 +48,20 @@ function finish(source: BufferGeometry, color: string, pose: Pose, print?: Print
 
   const uv = geometry.getAttribute('uv');
   const rect = print ? printRect(print) : null;
+  const blank = finishUv(pose.finish ?? COLOR_FINISHES[color] ?? 'satin');
   const uvs = new Float32Array(count * 2);
   for (let index = 0; index < count; index++) {
-    uvs[index * 2] = rect ? rect.u + uv.getX(index) * rect.width : BLANK_UV.u;
-    uvs[index * 2 + 1] = rect ? rect.v + uv.getY(index) * rect.height : BLANK_UV.v;
+    uvs[index * 2] = rect ? rect.u + uv.getX(index) * rect.width : blank.u;
+    uvs[index * 2 + 1] = rect ? rect.v + uv.getY(index) * rect.height : blank.v;
   }
   geometry.setAttribute('uv', new Float32BufferAttribute(uvs, 2));
   return geometry;
 }
 
 const box = (width: number, height: number, depth: number, color: string, pose: Pose = {}) =>
-  finish(new BoxGeometry(width, height, depth), color, pose);
+  shape(new BoxGeometry(width, height, depth), color, pose);
 
+/** Small edges only need a bevel, large ones are properly round. */
 const soft = (
   width: number,
   height: number,
@@ -56,7 +69,7 @@ const soft = (
   r: number,
   color: string,
   pose: Pose = {},
-) => finish(new RoundedBoxGeometry(width, height, depth, 1, r), color, pose);
+) => shape(new RoundedBoxGeometry(width, height, depth, r < 0.1 ? 1 : 3, r), color, pose);
 
 const cylinder = (
   top: number,
@@ -65,16 +78,16 @@ const cylinder = (
   color: string,
   pose: Pose = {},
   sides = 16,
-) => finish(new CylinderGeometry(top, bottom, height, sides), color, pose);
+) => shape(new CylinderGeometry(top, bottom, height, sides), color, pose);
 
 const tube = (top: number, bottom: number, height: number, color: string, pose: Pose = {}) =>
-  finish(new CylinderGeometry(top, bottom, height, 18, 1, true), color, pose);
+  shape(new CylinderGeometry(top, bottom, height, 28, 1, true), color, pose);
 
 const cone = (radius: number, height: number, color: string, pose: Pose = {}) =>
-  finish(new ConeGeometry(radius, height, 14), color, pose);
+  shape(new ConeGeometry(radius, height, 14), color, pose);
 
 const ball = (radius: number, color: string, pose: Pose = {}, detail = 14) =>
-  finish(new SphereGeometry(radius, detail, Math.round(detail * 0.7)), color, pose);
+  shape(new SphereGeometry(radius, detail, Math.round(detail * 0.7)), color, pose);
 
 const ringShape = (
   radius: number,
@@ -82,38 +95,73 @@ const ringShape = (
   color: string,
   pose: Pose = {},
   arc = Math.PI * 2,
-) => finish(new TorusGeometry(radius, thickness, 8, 20, arc), color, pose);
+) => shape(new TorusGeometry(radius, thickness, 8, 20, arc), color, pose);
 
 const printed = (id: PrintId, width: number, height: number, pose: Pose = {}) =>
-  finish(new PlaneGeometry(width, height), '#ffffff', pose, id);
+  shape(new PlaneGeometry(width, height), '#ffffff', pose, id);
 
 const FLAT = -Math.PI / 2;
+
+const HIP = 0.72;
+const SHOULDER = 1.22;
+
+/** Marks a part as an arm, a leg or, by default, as something that does not swing. */
+function limb(part: BufferGeometry, joint = 0, swing = 0, isArm = 0) {
+  const { count } = part.getAttribute('position');
+  const values = new Float32Array(count * 3);
+  for (let index = 0; index < count; index++) values.set([joint, swing, isArm], index * 3);
+  part.setAttribute('limb', new Float32BufferAttribute(values, 3));
+  return part;
+}
 
 interface Outfit {
   skin: string;
   hair: string;
   top: string;
   legs: string;
+  mood?: 'happy' | 'grim';
+  size?: number;
   extras?: BufferGeometry[];
+  /** Things carried in the hand on the positive x side. */
+  luggage?: BufferGeometry[];
 }
 
-function person({ skin, hair, top, legs, extras = [] }: Outfit): BufferGeometry[] {
-  return [
-    box(0.17, 0.7, 0.2, legs, { at: [-0.12, 0.37, 0] }),
-    box(0.17, 0.7, 0.2, legs, { at: [0.12, 0.37, 0] }),
-    box(0.19, 0.1, 0.32, COLORS.ink, { at: [-0.12, 0.05, 0.05] }),
-    box(0.19, 0.1, 0.32, COLORS.ink, { at: [0.12, 0.05, 0.05] }),
-    soft(0.54, 0.62, 0.32, 0.1, top, { at: [0, 0.99, 0] }),
-    soft(0.13, 0.56, 0.16, 0.05, top, { turn: [0, 0, 0.28], at: [0.36, 0.98, 0] }),
-    soft(0.13, 0.56, 0.16, 0.05, top, { turn: [0, 0, -0.28], at: [-0.36, 0.98, 0] }),
-    ball(0.08, skin, { at: [0.45, 0.69, 0] }, 8),
-    ball(0.08, skin, { at: [-0.45, 0.69, 0] }, 8),
-    ball(0.23, skin, { at: [0, 1.52, 0] }),
-    ball(0.245, hair, { at: [0, 1.58, -0.045], scale: [1, 0.9, 1] }),
-    ball(0.032, COLORS.ink, { at: [-0.08, 1.52, 0.205] }, 6),
-    ball(0.032, COLORS.ink, { at: [0.08, 1.52, 0.205] }, 6),
+function person(outfit: Outfit): BufferGeometry[] {
+  const { skin, hair, top, legs, mood = 'happy', size = 1, extras = [], luggage = [] } = outfit;
+  const leg = (side: number) =>
+    [
+      soft(0.18, 0.68, 0.2, 0.06, legs, { at: [side * 0.125, 0.4, 0] }),
+      soft(0.2, 0.13, 0.35, 0.05, COLORS.ink, { at: [side * 0.125, 0.065, 0.05], finish: 'gloss' }),
+    ].map((part) => limb(part, HIP, side));
+  const arm = (side: number, carried: BufferGeometry[] = []) =>
+    [
+      soft(0.15, 0.56, 0.17, 0.07, top, { turn: [0, 0, side * 0.24], at: [side * 0.35, 0.98, 0] }),
+      ball(0.09, skin, { at: [side * 0.43, 0.69, 0] }, 10),
+      ...carried,
+    ].map((part) => limb(part, SHOULDER, -side, 1));
+  const mouth =
+    mood === 'happy'
+      ? ringShape(0.075, 0.014, COLORS.ink, { turn: [0, 0, Math.PI], at: [0, 1.5, 0.252] }, Math.PI)
+      : ringShape(0.06, 0.014, COLORS.ink, { at: [0, 1.4, 0.24] }, Math.PI);
+  const body = [
+    soft(0.54, 0.64, 0.34, 0.15, top, { at: [0, 0.99, 0] }),
+    cylinder(0.09, 0.1, 0.12, skin, { at: [0, 1.31, 0] }, 10),
+    ball(0.27, skin, { at: [0, 1.55, 0] }, 20),
+    ball(0.288, hair, { at: [0, 1.62, -0.055], scale: [1, 0.9, 1] }, 18),
+    ball(0.04, COLORS.ink, { at: [-0.095, 1.56, 0.243], finish: 'gloss' }, 8),
+    ball(0.04, COLORS.ink, { at: [0.095, 1.56, 0.243], finish: 'gloss' }, 8),
+    mouth,
     ...extras,
-  ];
+  ].map((part) => limb(part));
+  const parts = [...body, ...leg(-1), ...leg(1), ...arm(-1), ...arm(1, luggage)];
+  if (size === 1) return parts;
+  for (const part of parts) {
+    part.scale(size, size, size);
+    const joints = part.getAttribute('limb');
+    for (let index = 0; index < joints.count; index++)
+      joints.setX(index, joints.getX(index) * size);
+  }
+  return parts;
 }
 
 const legsOf = (width: number, depth: number, height: number, color: string) =>
@@ -152,17 +200,18 @@ const BUILDERS: Record<KindId, () => BufferGeometry[]> = {
   ],
   calendar: () => [
     soft(0.32, 0.3, 0.08, 0.02, COLORS.tomato, { at: [0, 0.15, 0] }),
-    printed('calendar', 0.29, 0.27, { at: [0, 0.15, 0.042] }),
-    printed('calendar', 0.29, 0.27, { turn: [0, Math.PI, 0], at: [0, 0.15, -0.042] }),
+    printed('calendar', 0.29, 0.27, { at: [0, 0.15, 0.044] }),
+    printed('calendar', 0.29, 0.27, { turn: [0, Math.PI, 0], at: [0, 0.15, -0.044] }),
   ],
   envelope: () => [
     box(0.34, 0.05, 0.24, '#e8efed', { at: [0, 0.028, 0] }),
     printed('envelope', 0.34, 0.24, { turn: [FLAT, 0, 0], at: [0, 0.056, 0] }),
   ],
   mug: () => [
-    cylinder(0.09, 0.08, 0.19, COLORS.blue, { at: [0, 0.095, 0] }),
-    cylinder(0.075, 0.075, 0.01, COLORS.chocolate, { at: [0, 0.188, 0] }),
-    ringShape(0.055, 0.016, COLORS.blue, { at: [0.1, 0.1, 0] }),
+    cylinder(0.09, 0.08, 0.19, COLORS.blue, { at: [0, 0.095, 0], finish: 'gloss' }),
+    ringShape(0.083, 0.009, COLORS.paper, { turn: [FLAT, 0, 0], at: [0, 0.19, 0] }),
+    cylinder(0.075, 0.075, 0.01, COLORS.chocolate, { at: [0, 0.188, 0], finish: 'gloss' }),
+    ringShape(0.055, 0.016, COLORS.blue, { at: [0.1, 0.1, 0], finish: 'gloss' }),
   ],
   app: () => [
     soft(0.18, 0.32, 0.03, 0.014, COLORS.ink, { turn: [-0.2, 0, 0], at: [0, 0.165, 0] }),
@@ -183,17 +232,23 @@ const BUILDERS: Record<KindId, () => BufferGeometry[]> = {
     ),
   ],
   magnet: () => [
-    ringShape(0.13, 0.055, COLORS.tomato, { turn: [Math.PI, 0, 0], at: [0, 0.2, 0] }, Math.PI),
-    cylinder(0.055, 0.055, 0.1, COLORS.tomato, { at: [-0.13, 0.25, 0] }, 10),
-    cylinder(0.055, 0.055, 0.1, COLORS.tomato, { at: [0.13, 0.25, 0] }, 10),
-    cylinder(0.057, 0.057, 0.08, COLORS.paper, { at: [-0.13, 0.34, 0] }, 10),
-    cylinder(0.057, 0.057, 0.08, COLORS.paper, { at: [0.13, 0.34, 0] }, 10),
+    ringShape(
+      0.13,
+      0.055,
+      COLORS.tomato,
+      { turn: [Math.PI, 0, 0], at: [0, 0.2, 0], finish: 'gloss' },
+      Math.PI,
+    ),
+    ...[-0.13, 0.13].flatMap((x) => [
+      cylinder(0.055, 0.055, 0.1, COLORS.tomato, { at: [x, 0.25, 0], finish: 'gloss' }, 12),
+      cylinder(0.057, 0.057, 0.08, COLORS.steel, { at: [x, 0.34, 0] }, 12),
+    ]),
   ],
   funnel: () => [
-    cylinder(0.25, 0.07, 0.26, COLORS.marigold, { at: [0, 0.32, 0] }, 20),
-    cylinder(0.06, 0.05, 0.2, COLORS.marigold, { at: [0, 0.1, 0] }, 12),
-    cylinder(0.21, 0.21, 0.01, '#b98412', { at: [0, 0.452, 0] }, 20),
-    ringShape(0.24, 0.02, '#ffdd7e', { turn: [FLAT, 0, 0], at: [0, 0.45, 0] }),
+    cylinder(0.25, 0.07, 0.26, COLORS.marigold, { at: [0, 0.32, 0], finish: 'gloss' }, 24),
+    cylinder(0.06, 0.05, 0.2, COLORS.marigold, { at: [0, 0.1, 0], finish: 'gloss' }, 12),
+    cylinder(0.21, 0.21, 0.01, '#8f6207', { at: [0, 0.452, 0], finish: 'matte' }, 24),
+    ringShape(0.24, 0.02, '#ffdd7e', { turn: [FLAT, 0, 0], at: [0, 0.45, 0], finish: 'gloss' }),
   ],
   target: () => [
     ...[
@@ -263,37 +318,43 @@ const BUILDERS: Record<KindId, () => BufferGeometry[]> = {
   ],
   crystal: () => [
     cylinder(0.17, 0.24, 0.16, COLORS.woodDark, { at: [0, 0.08, 0] }),
-    ringShape(0.17, 0.03, COLORS.marigold, { turn: [FLAT, 0, 0], at: [0, 0.17, 0] }),
-    ball(0.29, '#9b7be0', { at: [0, 0.44, 0] }, 20),
+    ringShape(0.17, 0.03, COLORS.marigold, {
+      turn: [FLAT, 0, 0],
+      at: [0, 0.17, 0],
+      finish: 'metal',
+    }),
+    ball(0.29, '#9b7be0', { at: [0, 0.44, 0], finish: 'gloss' }, 28),
     ball(0.07, '#e4d9ff', { at: [-0.12, 0.58, 0.19] }, 8),
     ball(0.035, '#e4d9ff', { at: [-0.02, 0.63, 0.2] }, 6),
   ],
   trophy: () => [
-    box(0.26, 0.12, 0.26, COLORS.ink, { at: [0, 0.06, 0] }),
-    cylinder(0.04, 0.07, 0.2, COLORS.marigold, { at: [0, 0.22, 0] }, 10),
-    cylinder(0.2, 0.08, 0.32, COLORS.marigold, { at: [0, 0.47, 0] }),
-    cylinder(0.17, 0.17, 0.01, '#b98412', { at: [0, 0.632, 0] }),
-    ringShape(0.09, 0.02, COLORS.marigold, { at: [0.2, 0.5, 0] }),
-    ringShape(0.09, 0.02, COLORS.marigold, { at: [-0.2, 0.5, 0] }),
+    soft(0.26, 0.12, 0.26, 0.02, COLORS.ink, { at: [0, 0.06, 0], finish: 'gloss' }),
+    cylinder(0.04, 0.07, 0.2, COLORS.marigold, { at: [0, 0.22, 0], finish: 'metal' }, 12),
+    cylinder(0.2, 0.08, 0.32, COLORS.marigold, { at: [0, 0.47, 0], finish: 'metal' }, 24),
+    cylinder(0.17, 0.17, 0.01, '#8f6207', { at: [0, 0.632, 0] }, 24),
+    ringShape(0.09, 0.02, COLORS.marigold, { at: [0.2, 0.5, 0], finish: 'metal' }),
+    ringShape(0.09, 0.02, COLORS.marigold, { at: [-0.2, 0.5, 0], finish: 'metal' }),
   ],
   monitor: () => [
     box(0.3, 0.03, 0.2, COLORS.slate, { at: [0, 0.015, 0] }),
     box(0.06, 0.18, 0.05, COLORS.slate, { at: [0, 0.1, -0.03] }),
     soft(0.72, 0.46, 0.05, 0.02, COLORS.slate, { at: [0, 0.39, 0] }),
-    printed('dashboard', 0.66, 0.4, { at: [0, 0.39, 0.027] }),
+    printed('dashboard', 0.66, 0.4, { at: [0, 0.39, 0.03] }),
   ],
   coffee: () => [
-    soft(0.5, 0.72, 0.36, 0.05, COLORS.tomato, { at: [0, 0.36, -0.08] }),
-    soft(0.5, 0.2, 0.56, 0.04, COLORS.tomato, { at: [0, 0.64, 0] }),
+    soft(0.5, 0.69, 0.36, 0.05, COLORS.tomato, { at: [0, 0.375, -0.08], finish: 'gloss' }),
+    soft(0.5, 0.2, 0.56, 0.04, COLORS.tomato, { at: [0, 0.64, 0], finish: 'gloss' }),
+    box(0.3, 0.07, 0.01, COLORS.ink, { at: [0, 0.65, 0.281], finish: 'gloss' }),
+    ball(0.02, COLORS.mint, { at: [0.09, 0.65, 0.286] }, 6),
     soft(0.5, 0.08, 0.56, 0.03, COLORS.slate, { at: [0, 0.04, 0] }),
     cylinder(0.03, 0.03, 0.08, COLORS.steel, { at: [0, 0.51, 0.16] }, 8),
     cylinder(0.07, 0.06, 0.14, COLORS.paper, { at: [0, 0.15, 0.16] }, 12),
   ],
   trial: () => [
-    box(0.86, 0.8, 0.86, '#d9a566', { at: [0, 0.4, 0] }),
-    box(0.88, 0.02, 0.16, '#f0d9a8', { at: [0, 0.81, 0] }),
+    soft(0.86, 0.8, 0.86, 0.02, '#d9a566', { at: [0, 0.4, 0], finish: 'matte' }),
+    box(0.87, 0.02, 0.16, '#f0d9a8', { at: [0, 0.797, 0], finish: 'gloss' }),
     ...[0, 1, 2, 3].map((side) =>
-      printed('trial', 0.8, 0.74, { at: [0, 0.4, 0.432] }).rotateY((side * Math.PI) / 2),
+      printed('trial', 0.8, 0.74, { at: [0, 0.4, 0.4345] }).rotateY((side * Math.PI) / 2),
     ),
   ],
   plant: () => [
@@ -348,8 +409,10 @@ const BUILDERS: Record<KindId, () => BufferGeometry[]> = {
   ],
   cooler: () => [
     soft(0.46, 0.95, 0.44, 0.05, COLORS.paper, { at: [0, 0.48, 0] }),
-    cylinder(0.21, 0.21, 0.44, '#7fc8ea', { at: [0, 1.22, 0] }),
-    cylinder(0.1, 0.21, 0.08, '#7fc8ea', { at: [0, 0.98, 0] }),
+    cylinder(0.21, 0.21, 0.4, '#7fc8ea', { at: [0, 1.22, 0], finish: 'gloss' }, 24),
+    cylinder(0.15, 0.21, 0.05, '#a5dcf4', { at: [0, 1.445, 0], finish: 'gloss' }, 24),
+    cylinder(0.215, 0.215, 0.03, '#a5dcf4', { at: [0, 1.22, 0], finish: 'gloss' }, 24),
+    cylinder(0.1, 0.21, 0.08, '#7fc8ea', { at: [0, 0.98, 0], finish: 'gloss' }, 24),
     box(0.3, 0.05, 0.12, COLORS.slate, { at: [0, 0.62, 0.24] }),
     box(0.06, 0.08, 0.06, COLORS.blue, { at: [-0.08, 0.78, 0.24] }),
     box(0.06, 0.08, 0.06, COLORS.tomato, { at: [0.08, 0.78, 0.24] }),
@@ -361,9 +424,10 @@ const BUILDERS: Record<KindId, () => BufferGeometry[]> = {
       top: COLORS.marigold,
       legs: COLORS.blue,
       extras: [
-        ringShape(0.25, 0.03, COLORS.ink, { at: [0, 1.56, 0] }, Math.PI),
-        ball(0.07, COLORS.ink, { at: [0.25, 1.52, 0] }, 8),
-        ball(0.07, COLORS.ink, { at: [-0.25, 1.52, 0] }, 8),
+        ringShape(0.295, 0.03, COLORS.ink, { at: [0, 1.6, 0] }, Math.PI),
+        ball(0.08, COLORS.tomato, { at: [0.29, 1.56, 0] }, 10),
+        ball(0.08, COLORS.tomato, { at: [-0.29, 1.56, 0] }, 10),
+        box(0.13, 0.17, 0.02, COLORS.paper, { at: [0.12, 1.06, 0.175] }),
       ],
     }),
   consultant: () =>
@@ -373,9 +437,16 @@ const BUILDERS: Record<KindId, () => BufferGeometry[]> = {
       top: COLORS.slate,
       legs: COLORS.slate,
       extras: [
-        box(0.16, 0.3, 0.02, COLORS.paper, { at: [0, 1.12, 0.16] }),
-        box(0.06, 0.28, 0.02, COLORS.tomato, { at: [0, 1.1, 0.172] }),
-        soft(0.42, 0.3, 0.12, 0.03, COLORS.woodDark, { at: [0.48, 0.48, 0] }),
+        box(0.17, 0.32, 0.02, COLORS.paper, { at: [0, 1.12, 0.168] }),
+        box(0.065, 0.3, 0.02, COLORS.tomato, { at: [0, 1.1, 0.18] }),
+      ],
+      luggage: [
+        soft(0.12, 0.3, 0.42, 0.03, COLORS.woodDark, { at: [0.45, 0.46, 0] }),
+        ringShape(0.06, 0.014, COLORS.marigold, {
+          turn: [0, Math.PI / 2, 0],
+          at: [0.45, 0.62, 0],
+          finish: 'metal',
+        }),
       ],
     }),
   procurement: () =>
@@ -384,15 +455,21 @@ const BUILDERS: Record<KindId, () => BufferGeometry[]> = {
       hair: COLORS.steel,
       top: COLORS.tomato,
       legs: COLORS.ink,
+      mood: 'grim',
       extras: [
-        box(0.42, 0.54, 0.03, COLORS.woodDark, { turn: [-0.3, 0, 0], at: [0, 1.06, 0.36] }),
-        box(0.36, 0.46, 0.02, COLORS.paper, { turn: [-0.3, 0, 0], at: [0, 1.06, 0.38] }),
-        box(0.22, 0.03, 0.02, COLORS.tomato, { turn: [-0.3, 0, 0], at: [0, 1.16, 0.37] }),
-        box(0.22, 0.03, 0.02, COLORS.tomato, { turn: [-0.3, 0, 0], at: [0, 1.06, 0.395] }),
-        ringShape(0.075, 0.015, COLORS.ink, { at: [-0.085, 1.52, 0.23] }),
-        ringShape(0.075, 0.015, COLORS.ink, { at: [0.085, 1.52, 0.23] }),
-        box(0.11, 0.025, 0.02, COLORS.ink, { turn: [0, 0, -0.4], at: [-0.09, 1.63, 0.23] }),
-        box(0.11, 0.025, 0.02, COLORS.ink, { turn: [0, 0, 0.4], at: [0.09, 1.63, 0.23] }),
+        box(0.16, 0.3, 0.02, COLORS.paper, { at: [0, 1.13, 0.168] }),
+        box(0.065, 0.28, 0.02, COLORS.ink, { at: [0, 1.11, 0.18] }),
+        ringShape(0.085, 0.016, COLORS.ink, { at: [-0.1, 1.56, 0.262] }),
+        ringShape(0.085, 0.016, COLORS.ink, { at: [0.1, 1.56, 0.262] }),
+        box(0.13, 0.03, 0.03, COLORS.ink, { turn: [0, 0, -0.4], at: [-0.1, 1.69, 0.26] }),
+        box(0.13, 0.03, 0.03, COLORS.ink, { turn: [0, 0, 0.4], at: [0.1, 1.69, 0.26] }),
+      ],
+      luggage: [
+        box(0.03, 0.5, 0.4, COLORS.woodDark, { at: [0.55, 0.62, 0.06] }),
+        box(0.02, 0.42, 0.34, COLORS.paper, { at: [0.572, 0.61, 0.06] }),
+        ...[0.7, 0.6, 0.5].map((y) =>
+          box(0.02, 0.035, 0.22, COLORS.tomato, { at: [0.576, y, 0.06] }),
+        ),
       ],
     }),
   cmo: () =>
@@ -401,17 +478,20 @@ const BUILDERS: Record<KindId, () => BufferGeometry[]> = {
       hair: COLORS.paper,
       top: '#7a4fd0',
       legs: '#5b37a6',
+      size: 1.25,
       extras: [
-        box(0.17, 0.32, 0.02, COLORS.paper, { at: [0, 1.12, 0.16] }),
-        box(0.42, 0.09, 0.03, COLORS.ink, { at: [0, 1.53, 0.235] }),
-        cylinder(0.2, 0.2, 0.1, COLORS.marigold, { at: [0, 1.79, -0.02] }, 12),
+        box(0.18, 0.34, 0.02, COLORS.paper, { at: [0, 1.12, 0.168] }),
+        box(0.07, 0.28, 0.02, COLORS.marigold, { at: [0, 1.11, 0.18] }),
+        soft(0.48, 0.12, 0.05, 0.03, COLORS.ink, { at: [0, 1.57, 0.27], finish: 'gloss' }),
+        cylinder(0.21, 0.2, 0.12, COLORS.marigold, { at: [0, 1.87, -0.05], finish: 'metal' }, 18),
         ...Array.from({ length: 6 }, (_, index) =>
-          cone(0.06, 0.14, COLORS.marigold, { at: [0.15, 1.88, 0] })
+          cone(0.065, 0.15, COLORS.marigold, { at: [0.155, 1.98, 0], finish: 'metal' })
             .rotateY((index * Math.PI) / 3)
-            .translate(0, 0, -0.02),
+            .translate(0, 0, -0.05),
         ),
+        ball(0.035, COLORS.tomato, { at: [0, 1.87, 0.155], finish: 'gloss' }, 8),
       ],
-    }).map((part) => part.scale(1.28, 1.28, 1.28)),
+    }),
   whiteboard: () => [
     soft(1.96, 1.15, 0.07, 0.03, COLORS.steel, { at: [0, 1.24, 0] }),
     printed('whiteboard', 1.84, 1.03, { at: [0, 1.24, 0.038] }),
@@ -422,6 +502,8 @@ const BUILDERS: Record<KindId, () => BufferGeometry[]> = {
   ],
   desk: () => [
     soft(1.9, 0.08, 0.95, 0.03, COLORS.wood, { at: [0, 0.76, 0] }),
+    box(1.62, 0.05, 0.04, COLORS.paper, { at: [0, 0.69, 0.37] }),
+    box(1.62, 0.05, 0.04, COLORS.paper, { at: [0, 0.69, -0.37] }),
     ...legsOf(1.7, 0.78, 0.73, COLORS.paper),
   ],
   table: () => [
@@ -429,15 +511,19 @@ const BUILDERS: Record<KindId, () => BufferGeometry[]> = {
     ...legsOf(3.8, 1.3, 0.73, COLORS.slate),
   ],
   sofa: () => [
-    soft(2.4, 0.42, 1, 0.1, COLORS.marigold, { at: [0, 0.31, 0] }),
-    soft(2.4, 0.6, 0.28, 0.12, COLORS.marigold, { at: [0, 0.65, -0.36] }),
-    soft(0.28, 0.6, 1, 0.12, '#e8a913', { at: [-1.06, 0.4, 0] }),
-    soft(0.28, 0.6, 1, 0.12, '#e8a913', { at: [1.06, 0.4, 0] }),
+    box(2.1, 0.12, 0.8, COLORS.woodDark, { at: [0, 0.06, 0] }),
+    soft(2.4, 0.3, 1, 0.1, '#e8a913', { at: [0, 0.25, 0], finish: 'matte' }),
+    soft(0.92, 0.2, 0.76, 0.09, COLORS.marigold, { at: [-0.47, 0.46, 0.09], finish: 'matte' }),
+    soft(0.92, 0.2, 0.76, 0.09, COLORS.marigold, { at: [0.47, 0.46, 0.09], finish: 'matte' }),
+    soft(2.3, 0.62, 0.28, 0.12, COLORS.marigold, { at: [0, 0.65, -0.34], finish: 'matte' }),
+    soft(0.28, 0.6, 1, 0.12, '#e8a913', { at: [-1.06, 0.4, 0], finish: 'matte' }),
+    soft(0.28, 0.6, 1, 0.12, '#e8a913', { at: [1.06, 0.4, 0], finish: 'matte' }),
     soft(0.4, 0.4, 0.16, 0.07, COLORS.teal, { turn: [-0.3, 0, 0.2], at: [0.6, 0.68, -0.1] }),
   ],
   counter: () => [
-    soft(2.2, 0.08, 0.9, 0.03, COLORS.paper, { at: [0, 0.96, 0] }),
-    box(2.1, 0.92, 0.8, COLORS.blue, { at: [0, 0.46, 0] }),
+    soft(2.2, 0.08, 0.9, 0.03, COLORS.paper, { at: [0, 0.96, 0], finish: 'gloss' }),
+    soft(2.1, 0.82, 0.8, 0.03, COLORS.blue, { at: [0, 0.51, 0] }),
+    box(2, 0.1, 0.72, COLORS.ink, { at: [0, 0.05, 0] }),
     printed('counter', 1.1, 0.8, { at: [0, 0.48, 0.405] }),
   ],
   glass: () => [
@@ -457,13 +543,13 @@ const BUILDERS: Record<KindId, () => BufferGeometry[]> = {
   billboard: () => [
     box(3.9, 2.05, 0.2, COLORS.slate, { at: [0, 2.05, 0] }),
     printed('billboard', 3.7, 1.85, { at: [0, 2.05, 0.105] }),
-    cylinder(0.12, 0.12, 1.1, COLORS.steel, { at: [-1.2, 0.55, 0] }, 10),
-    cylinder(0.12, 0.12, 1.1, COLORS.steel, { at: [1.2, 0.55, 0] }, 10),
+    cylinder(0.12, 0.12, 1.06, COLORS.steel, { at: [-1.2, 0.57, 0] }, 10),
+    cylinder(0.12, 0.12, 1.06, COLORS.steel, { at: [1.2, 0.57, 0] }, 10),
     box(0.7, 0.1, 0.7, COLORS.slate, { at: [-1.2, 0.05, 0] }),
     box(0.7, 0.1, 0.7, COLORS.slate, { at: [1.2, 0.05, 0] }),
   ],
   silo: () => [
-    finish(
+    shape(
       new CylinderGeometry(1.08, 1.08, 2.5, 28, 1, true),
       '#ffffff',
       { at: [0, 1.25, 0] },
@@ -487,9 +573,32 @@ const BUILDERS: Record<KindId, () => BufferGeometry[]> = {
   ],
 };
 
+const DARKEST = 0.58;
+const SHADED_HEIGHT = 0.45;
+
+/** Darkens the lower part, where less light arrives, so props sit on the floor. */
+function shadeTowardsFloor(geometry: BufferGeometry) {
+  geometry.computeBoundingBox();
+  const height = geometry.boundingBox?.max.y ?? 1;
+  const reach = Math.min(height * 0.6, SHADED_HEIGHT);
+  const position = geometry.getAttribute('position');
+  const color = geometry.getAttribute('color');
+  for (let index = 0; index < position.count; index++) {
+    const share = Math.min(Math.max(position.getY(index) / reach, 0), 1);
+    const light = DARKEST + (1 - DARKEST) * share * (2 - share);
+    color.setXYZ(
+      index,
+      color.getX(index) * light,
+      color.getY(index) * light,
+      color.getZ(index) * light,
+    );
+  }
+}
+
 export function buildProp(kind: KindId): BufferGeometry {
   const parts = BUILDERS[kind]();
   const merged = mergeGeometries(parts);
   for (const part of parts) part.dispose();
+  shadeTowardsFloor(merged);
   return merged;
 }

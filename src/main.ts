@@ -2,14 +2,16 @@ import './ui/style.css';
 import { Sound } from './audio/sound';
 import { type KindId, kindOf } from './game/catalog';
 import { cancelled, procurementArrives, quipFor, tooBig, unlocked } from './game/copy';
-import { createReport, euros, type Report } from './game/report';
-import { Game, type GameEvent, STEP } from './game/simulation';
+import type { Item } from './game/layout';
+import { createReport, euros, type Report, shortEuros } from './game/report';
+import { EXTENSION_SECONDS, Game, type GameEvent, STEP } from './game/simulation';
 import { Controls } from './input/controls';
 import { DISPLAY_FONT } from './render/atlas';
 import { Stage } from './render/stage';
 import { byId, type Screen, showScreen } from './ui/dom';
 import { fillEndScreen, share } from './ui/end-screen';
 import { Hud } from './ui/hud';
+import { Popups } from './ui/motion';
 import { readBest, readMuted, saveMuted } from './ui/storage';
 
 const MAX_FRAME_SECONDS = 0.1;
@@ -23,6 +25,7 @@ class App {
     matchMedia('(prefers-reduced-motion: reduce)').matches,
   );
   private readonly hud = new Hud();
+  private readonly popups = new Popups(byId('popups'));
   private readonly sound = new Sound(readMuted());
   private readonly controls = new Controls({
     surface: this.canvas,
@@ -85,6 +88,7 @@ class App {
     this.previous = { x: this.game.ball.x, z: this.game.ball.z };
     this.stage.load(this.game);
     this.hud.reset();
+    this.popups.clear();
     this.goTo('playing');
     (document.activeElement as HTMLElement | null)?.blur();
     this.hud.say('Start small: cookies, tags and sticky notes', performance.now(), 1);
@@ -145,6 +149,17 @@ class App {
     if (second > TICKING_SECONDS || second === this.lastTick || second === 0) return;
     this.lastTick = second;
     this.sound.tick();
+    this.hud.tick();
+  }
+
+  /** Extensions and big catches show what they are worth where they were swallowed. */
+  private showWorth(item: Item) {
+    const text =
+      item.kind === 'calendar'
+        ? `+${EXTENSION_SECONDS} s`
+        : item.cost > 0 && this.stage.isBigCatch(item) && shortEuros(item.cost);
+    const place = text && this.stage.locate(item);
+    if (text && place) this.popups.show(text, place);
   }
 
   private react(event: GameEvent, now: number) {
@@ -153,6 +168,7 @@ class App {
         const { item } = event;
         const count = (this.counts.get(item.kind) ?? 0) + 1;
         this.counts.set(item.kind, count);
+        this.showWorth(item);
         this.stage.absorb(item);
         this.sound.pop(kindOf(item.kind).height);
         this.hud.addToFeed(item, now);
@@ -185,6 +201,7 @@ class App {
         this.hud.say(cancelled(event.items.length), now, 2);
         break;
       case 'unlock':
+        this.stage.unlock(event.kind);
         this.sound.unlockSize();
         this.hud.say(unlocked(event.kind), now, 0);
         break;
@@ -194,7 +211,7 @@ class App {
         this.hud.say(procurementArrives(this.game.canSwallow(event.item)), now, 2);
         break;
       case 'dash':
-        this.stage.dash();
+        this.stage.dash(this.game.ball.vx, this.game.ball.vz);
         this.sound.dash();
         break;
       case 'end':

@@ -15,8 +15,9 @@ export function fillEndScreen(report: Report) {
   byId('comment').textContent = report.comment;
   byId('stamp').textContent = report.stamp;
   byId('lines').replaceChildren(
-    ...report.lines.map(({ label, quantity, cost }) => {
+    ...report.lines.map(({ label, quantity, cost }, index) => {
       const row = document.createElement('tr');
+      row.style.setProperty('--row', String(index));
       row.append(cell('th', label), cell('td', String(quantity)), cell('td', euros(cost)));
       return row;
     }),

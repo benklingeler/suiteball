@@ -1,4 +1,4 @@
-import { CanvasTexture, SRGBColorSpace } from 'three';
+import { CanvasTexture, DataTexture, SRGBColorSpace, type Texture } from 'three';
 import { COLORS } from './palette';
 
 /**
@@ -7,6 +7,7 @@ import { COLORS } from './palette';
  */
 const SIZE = 2048;
 const CELL = SIZE / 4;
+const GLOW_SIZE = SIZE / 2;
 
 type Painter = (c: CanvasRenderingContext2D, width: number, height: number) => void;
 
@@ -283,17 +284,45 @@ export function printRect(id: PrintId): UvRect {
   };
 }
 
-/** A spot inside the unpainted white cell in the bottom right corner. */
-export const BLANK_UV = { u: 0.9, v: 0.1 } as const;
+/**
+ * How a surface reflects light. Each finish owns a spot in the unpainted white cell in the bottom
+ * right corner, so the colour stays white there and only roughness and metalness change.
+ */
+const FINISHES = {
+  matte: { column: 13, row: 1, roughness: 0.9, metalness: 0 },
+  satin: { column: 15, row: 1, roughness: 0.5, metalness: 0 },
+  gloss: { column: 13, row: 3, roughness: 0.16, metalness: 0 },
+  metal: { column: 15, row: 3, roughness: 0.26, metalness: 0.85 },
+} as const;
 
-export function createAtlas(): CanvasTexture {
+export type Finish = keyof typeof FINISHES;
+
+const FINISH_GRID = 16;
+
+export function finishUv(finish: Finish) {
+  const { column, row } = FINISHES[finish];
+  return { u: column / FINISH_GRID, v: row / FINISH_GRID };
+}
+
+/** Prints that are screens or lit signs. */
+const SCREENS: readonly PrintId[] = ['dashboard', 'face', 'rack', 'erp', 'billboard'];
+
+export interface Atlas {
+  map: Texture;
+  /** Roughness in the green and metalness in the blue channel. */
+  finish: Texture;
+  glow: Texture;
+}
+
+function paintPrints(size: number, background: string, ids: readonly PrintId[]) {
   const canvas = document.createElement('canvas');
-  canvas.width = SIZE;
-  canvas.height = SIZE;
+  canvas.width = canvas.height = size;
   const c = canvas.getContext('2d');
   if (!c) throw new Error('This browser cannot draw on a canvas');
-  fill(c, '#ffffff', SIZE, SIZE);
-  for (const print of Object.values(PRINTS)) {
+  fill(c, background, size, size);
+  c.scale(size / SIZE, size / SIZE);
+  for (const id of ids) {
+    const print = PRINTS[id];
     const width = print.columns * CELL;
     const height = print.rows * CELL;
     c.save();
@@ -309,3 +338,29 @@ export function createAtlas(): CanvasTexture {
   texture.anisotropy = 4;
   return texture;
 }
+
+function createFinishTexture() {
+  const data = new Uint8Array(FINISH_GRID * FINISH_GRID * 4);
+  const paint = (column: number, row: number, roughness: number, metalness: number) =>
+    data.set(
+      [255, Math.round(roughness * 255), Math.round(metalness * 255), 255],
+      (row * FINISH_GRID + column) * 4,
+    );
+  for (let row = 0; row < FINISH_GRID; row++) {
+    for (let column = 0; column < FINISH_GRID; column++) paint(column, row, 0.45, 0);
+  }
+  for (const { column, row, roughness, metalness } of Object.values(FINISHES)) {
+    for (const dx of [-1, 0]) {
+      for (const dy of [-1, 0]) paint(column + dx, row + dy, roughness, metalness);
+    }
+  }
+  const texture = new DataTexture(data, FINISH_GRID, FINISH_GRID);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+export const createAtlas = (): Atlas => ({
+  map: paintPrints(SIZE, '#ffffff', Object.keys(PRINTS) as PrintId[]),
+  finish: createFinishTexture(),
+  glow: paintPrints(GLOW_SIZE, '#000000', SCREENS),
+});
