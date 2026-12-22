@@ -6,6 +6,7 @@
   "compatibility_date": "2026-12-01",
   // Static files only: no Worker script runs.
   "assets": { "directory": "./dist" },
+  "routes": [{ "pattern": "suiteball.xyz", "custom_domain": true }],
   "workers_dev": true,
   "preview_urls": false
 }
