@@ -35,7 +35,7 @@ export const euros = (value: number) => wholeEuros.format(value);
 export function shortEuros(value: number): string {
   if (value >= 1_000_000) return `€${(value / 1_000_000).toFixed(1)}m`;
   if (value >= 1000) return `€${Math.floor(value / 1000)}k`;
-  return `€${value}`;
+  return `€${Math.floor(value)}`;
 }
 
 export function createReport(round: Round): Report {

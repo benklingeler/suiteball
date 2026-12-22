@@ -42,8 +42,9 @@ describe('report', () => {
   });
 
   it('shortens amounts', () => {
-    expect([0, 950, 1999, 93_400, 2_345_000].map(shortEuros)).toEqual([
+    expect([0, 361.53, 950, 1999, 93_400, 2_345_000].map(shortEuros)).toEqual([
       '€0',
+      '€361',
       '€950',
       '€1k',
       '€93k',
