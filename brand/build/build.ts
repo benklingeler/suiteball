@@ -1,4 +1,4 @@
-/** Draws every brand asset. Run with `bun brand/build/build.ts`; PNGs need rsvg-convert. */
+/** Draws every brand asset and copies the ones the game uses to `public`. Run with `bun brand/build/build.ts`; PNGs need rsvg-convert. */
 import { mkdir } from 'node:fs/promises';
 import {
   at,
@@ -188,4 +188,19 @@ for (const [name, content] of Object.entries(PLANS)) {
 }
 for (const id of Object.keys(ITEMS) as ItemId[]) {
   await save(`item-${id}`, svg(-60, -110, 120, 120, ITEMS[id](), id));
+}
+
+/** The files the game itself serves, by their name in `public`. */
+const IN_GAME = {
+  'logo.svg': 'logo-stacked.svg',
+  'favicon.svg': 'favicon.svg',
+  'icon-180.png': 'icon-180.png',
+  'icon-192.png': 'icon-192.png',
+  'icon-512.png': 'icon-512.png',
+  'icon-maskable-512.png': 'icon-maskable-512.png',
+  'share.png': 'share.png',
+};
+const PUBLIC = new URL('../../public/', import.meta.url).pathname;
+for (const [name, asset] of Object.entries(IN_GAME)) {
+  await Bun.write(`${PUBLIC}${name}`, Bun.file(`${OUT}${asset}`));
 }

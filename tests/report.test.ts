@@ -37,6 +37,10 @@ describe('report', () => {
     expect(shareText(createReport(roundOf(take('mug'))))).not.toContain('CMO');
   });
 
+  it('names the game in the shared text', () => {
+    expect(shareText(createReport(roundOf(take('mug'))))).toMatch(/\. Suiteball$/);
+  });
+
   it('shortens amounts', () => {
     expect([0, 950, 1999, 93_400, 2_345_000].map(shortEuros)).toEqual([
       '€0',

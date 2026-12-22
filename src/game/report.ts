@@ -95,4 +95,4 @@ function groupLines(items: readonly Item[]): InvoiceLine[] {
 export const shareText = (report: Report) =>
   `${report.verdict}: I rolled ${report.tools} marketing tools into one ball for ${shortEuros(report.cost)} a year${
     report.won ? ' and swallowed the CMO' : ''
-  }. Stack Overload`;
+  }. Suiteball`;

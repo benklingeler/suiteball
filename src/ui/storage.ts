@@ -3,27 +3,30 @@ export interface Best {
   cost: number;
 }
 
-const BEST_KEY = 'stack-overload:best';
-const MUTED_KEY = 'stack-overload:muted';
+type Key = 'best' | 'muted';
+
+const PREFIX = 'suiteball:';
+/** From before the game was renamed, so nobody loses a record. */
+const OLD_PREFIX = 'stack-overload:';
 
 /** Private windows can refuse storage. The game then runs without remembering anything. */
-function read(key: string): string | null {
+function read(key: Key): string | null {
   try {
-    return localStorage.getItem(key);
+    return localStorage.getItem(PREFIX + key) ?? localStorage.getItem(OLD_PREFIX + key);
   } catch {
     return null;
   }
 }
 
-function write(key: string, value: string) {
+function write(key: Key, value: string) {
   try {
-    localStorage.setItem(key, value);
+    localStorage.setItem(PREFIX + key, value);
   } catch {}
 }
 
 export function readBest(): Best | null {
   try {
-    const best = JSON.parse(read(BEST_KEY) ?? 'null');
+    const best = JSON.parse(read('best') ?? 'null');
     return typeof best?.cost === 'number' && typeof best?.tools === 'number' ? best : null;
   } catch {
     return null;
@@ -34,9 +37,9 @@ export function readBest(): Best | null {
 export function saveBest(round: Best): boolean {
   const best = readBest();
   if (round.cost === 0 || (best && best.cost >= round.cost)) return false;
-  write(BEST_KEY, JSON.stringify({ tools: round.tools, cost: round.cost }));
+  write('best', JSON.stringify({ tools: round.tools, cost: round.cost }));
   return true;
 }
 
-export const readMuted = () => read(MUTED_KEY) === 'yes';
-export const saveMuted = (muted: boolean) => write(MUTED_KEY, muted ? 'yes' : 'no');
+export const readMuted = () => read('muted') === 'yes';
+export const saveMuted = (muted: boolean) => write('muted', muted ? 'yes' : 'no');

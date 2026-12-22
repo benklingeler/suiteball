@@ -323,8 +323,13 @@ button:focus-visible {
 }
 
 h1 {
-  font: 400 clamp(72px, 10.5vw, 168px) / 0.86 var(--display);
-  -webkit-text-stroke-width: clamp(12px, 1.5vw, 22px);
+  width: clamp(280px, 32vw, 500px);
+}
+
+h1 img {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
 h2 {
@@ -653,7 +658,7 @@ body[data-screen="paused"] .hud {
   }
 
   h1 {
-    font-size: min(21.5vw, 104px);
+    width: min(74vw, 40vh, 380px);
   }
 
   .paper {
@@ -709,9 +714,8 @@ body[data-screen="paused"] .hud {
   }
 
   .title-screen h1 {
+    width: 42vh;
     margin-bottom: 0;
-    font-size: 68px;
-    -webkit-text-stroke-width: 12px;
   }
 
   .message {

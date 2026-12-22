@@ -40,7 +40,7 @@ export async function share(report: Report, button: HTMLElement) {
   const isPhone = matchMedia('(pointer: coarse)').matches;
   try {
     if (isPhone && navigator.share) {
-      await navigator.share({ title: 'Stack Overload', text, url: location.href });
+      await navigator.share({ title: 'Suiteball', text, url: location.href });
       return;
     }
     await navigator.clipboard.writeText(`${text} ${location.href}`);
