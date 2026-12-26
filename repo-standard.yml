@@ -1,0 +1,38 @@
+# Which version of the repo standard applies here, and what is different on purpose.
+standard: 1
+host: github
+owner: own
+visibility: public
+ships: service
+ui: true
+personal_data: false # static files, no accounts, no analytics. Record and mute setting stay in the browser
+
+commands:
+  setup: scripts/setup.sh
+  dev: bun run dev
+  test: bun run test
+  check: bun run check
+
+# Only for tools that the audit does not find by itself: item and tool.
+tools: {}
+
+# Items of the group "if relevant": true or false. An item left out is still open.
+relevant:
+  decisions: false # static files without stored data, so host and tools can change at any time
+  brand: true
+  skills: false
+  drift-check: true # scripts/check-docs.mjs, run by check
+  upgrade-notes: false # nobody installs or calls it
+  runtime-version: true # meta tag "version" in the page
+  toolchain: true # packageManager and exact versions in package.json, bun.lock
+  smoke-test: true # tests/smoke.ts plays the finished build in Chrome
+  ci: true
+  secret-scan: true
+  branch-protection: true # to be set on GitHub by the owner
+  data: false
+  archive: false
+
+# Item and reason.
+exceptions:
+  env-example: No variables and no secrets. All settings are in wrangler.jsonc
+  provenance: No release files. The game is deployed with bun run deploy
