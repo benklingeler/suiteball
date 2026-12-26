@@ -19,6 +19,7 @@
 
 <p align="center">
   <a href="https://github.com/benklingeler/suiteball/actions/workflows/check.yml"><img src="https://github.com/benklingeler/suiteball/actions/workflows/check.yml/badge.svg" alt="Status of the checks" /></a>
+  <a href="https://github.com/benklingeler/suiteball/releases/latest"><img src="https://img.shields.io/github/v/release/benklingeler/suiteball?label=version&labelColor=14302A&color=FFC531" alt="Latest version" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-FF6B9D?labelColor=14302A" alt="MIT license" /></a>
 </p>
 
@@ -99,7 +100,7 @@ Two of the tests are unusual:
 
 ## Documentation
 
-[RUNBOOK.md](RUNBOOK.md) explains releases, the deploy and the way back. [BRAND.md](BRAND.md) has the logo, colours, typefaces and tone of voice, and [`brand/index.html`](brand/index.html) shows them all when you open it in a browser. [AGENTS.md](AGENTS.md) holds the rules and traps in the code.
+[RUNBOOK.md](RUNBOOK.md) explains releases, the deploy and the way back. [BRAND.md](BRAND.md) has the logo, colours, typefaces and tone of voice, and [`brand/index.html`](brand/index.html) shows them all when you open it in a browser. [AGENTS.md](AGENTS.md) holds the rules and traps in the code. [CHANGELOG.md](CHANGELOG.md) lists what changed in each version.
 
 ## Contributing
 
