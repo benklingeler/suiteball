@@ -1,6 +1,6 @@
-<p align="center">
+<h1 align="center">
   <a href="https://suiteball.xyz"><img src="brand/assets/logo.svg" width="480" alt="Suiteball" /></a>
-</p>
+</h1>
 
 <p align="center">
   A 3D browser game about buying too much marketing software.<br />
@@ -11,6 +11,8 @@
   <a href="https://suiteball.xyz"><img src="brand/assets/start-button.svg" width="220" alt="Start buying" /></a>
 </p>
 
+**Status:** Active. The game is complete and live at [suiteball.xyz](https://suiteball.xyz), and sizes, prices and jokes can still change.
+
 <p align="center">
   <a href="https://suiteball.xyz"><img src="docs/gameplay.webp" width="800" alt="A pink ball rolls through an office, picks up cookies, laptops, desks and people, swallows the CMO and receives an invoice" /></a>
 </p>
@@ -18,8 +20,6 @@
 <p align="center">
   <a href="https://github.com/benklingeler/suiteball/actions/workflows/check.yml"><img src="https://github.com/benklingeler/suiteball/actions/workflows/check.yml/badge.svg" alt="Status of the checks" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-FF6B9D?labelColor=14302A" alt="MIT license" /></a>
-  <img src="https://img.shields.io/badge/three.js-0.188-FFC531?labelColor=14302A" alt="Three.js 0.188" />
-  <img src="https://img.shields.io/badge/TypeScript-7-3F7FD6?labelColor=14302A" alt="TypeScript 7" />
 </p>
 
 ## How to win
@@ -60,25 +60,24 @@ The ball has a name, and four plans.
 |                                      **Trial**                                       |                                          **Team**                                          |                                             **Business**                                              |                                                     **Enterprise**                                                      |
 |                          One cookie. Renews automatically.                           |                       Seven tools. Two of them are the same cookie.                        |                                Got a dashboard. Has not looked at it.                                 |                                  Price on request. The person you would ask is inside.                                  |
 
-Logo, colours, typefaces and tone of voice are in the brand guide. Open [`brand/index.html`](brand/index.html) in a browser.
-
 ## Development
 
-You need [Bun](https://bun.sh).
+You need [Bun](https://bun.sh). A commit also needs [Gitleaks](https://github.com/gitleaks/gitleaks), and the smoke test needs Google Chrome.
 
 ```bash
 git clone https://github.com/benklingeler/suiteball.git
 cd suiteball
-bun install
+scripts/setup.sh
 bun run dev
 ```
 
-| Command              | What it does                                           |
-| -------------------- | ------------------------------------------------------ |
-| `bun run dev --host` | Also serves the game to phones in the same network     |
-| `bun run check`      | Types, lint and tests                                  |
-| `bun run build`      | Static site in `dist`, works in any folder of any host |
-| `bun run preview`    | Serves the build                                       |
+| Command              | What it does                                                          |
+| -------------------- | --------------------------------------------------------------------- |
+| `bun run dev --host` | Also serves the game to phones in the same network                    |
+| `bun run test`       | Tests of the simulation and the office                                |
+| `bun run check`      | Everything that has to pass: lint, documents, types, build, all tests |
+| `bun run build`      | Static site in `dist`, works in any folder of any host                |
+| `bun run preview`    | Serves the build                                                      |
 
 ### How it is built
 
@@ -98,9 +97,13 @@ Two of the tests are unusual:
 - `balance.test.ts` lets bots of different skill play whole rounds, so a change to the catalog cannot make the game impossible or trivial.
 - `surfaces.test.ts` fails when two colours share a plane, because such surfaces flicker. Move one of them by at least 3 mm, or end it inside the other.
 
+## Documentation
+
+[RUNBOOK.md](RUNBOOK.md) explains releases, the deploy and the way back. [BRAND.md](BRAND.md) has the logo, colours, typefaces and tone of voice, and [`brand/index.html`](brand/index.html) shows them all when you open it in a browser. [AGENTS.md](AGENTS.md) holds the rules and traps in the code.
+
 ## Contributing
 
-New tools and better jokes are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to add them.
+New tools and better jokes are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to add them, and the [Code of Conduct](CODE_OF_CONDUCT.md) applies.
 
 ## License
 

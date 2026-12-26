@@ -18,9 +18,13 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "smoke": "bun tests/smoke.ts",
     "lint": "biome check .",
     "fix": "biome check --write .",
-    "check": "tsc --noEmit && biome check . && vitest run"
+    "check:docs": "bun scripts/check-docs.mjs",
+    "check": "biome check . && bun run check:docs && bun run build && vitest run && bun run smoke",
+    "deploy": "bun run build && wrangler deploy",
+    "release": "scripts/prepare-release.sh"
   },
   "dependencies": {
     "@fontsource-variable/familjen-grotesk": "^5.3.1",
@@ -30,8 +34,11 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
     "@types/three": "0.188.0",
+    "git-cliff": "2.14.2",
+    "playwright-core": "1.66.0",
     "typescript": "7.1.2",
     "vite": "8.4.5",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "wrangler": "4.176.0"
   }
 }
